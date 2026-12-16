@@ -64,6 +64,8 @@ export function basic(color, opts = {}) {
 // 顶点色材质：用于合并后的多色道具，一个道具 = 一次绘制
 export const vcToon = curve(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap }));
 export const vcGlow = curve(new THREE.MeshBasicMaterial({ vertexColors: true }));
+// 收集物用：带一点自发光，在暗色场景里也亮晶晶
+export const vcBright = curve(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap, emissive: '#6b4500' }));
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -88,18 +90,21 @@ export function mergeParts(parts) {
     _m.compose(_p, _q, _s);
     g.applyMatrix4(_m);
     total += g.attributes.position.count;
-    return { g, c: pt.c };
+    return { g, c: pt.c, fn: pt.colorFn };
   });
   const pos = new Float32Array(total * 3);
   const nor = new Float32Array(total * 3);
   const col = new Float32Array(total * 3);
   let o = 0;
-  for (const { g, c } of prepared) {
+  for (const { g, c, fn } of prepared) {
     const n = g.attributes.position.count;
-    pos.set(g.attributes.position.array, o * 3);
+    const pa = g.attributes.position.array;
+    pos.set(pa, o * 3);
     nor.set(g.attributes.normal.array, o * 3);
     _c.set(c);
     for (let i = 0; i < n; i++) {
+      // colorFn(x, y, z, color)：按顶点位置上色，用来做渐变
+      if (fn) fn(pa[i * 3], pa[i * 3 + 1], pa[i * 3 + 2], _c);
       col[(o + i) * 3] = _c.r;
       col[(o + i) * 3 + 1] = _c.g;
       col[(o + i) * 3 + 2] = _c.b;

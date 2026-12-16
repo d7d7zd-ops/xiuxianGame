@@ -74,6 +74,8 @@ export class Input {
         this.h.doubleTap && this.h.doubleTap();
       } else if (k === 'escape' || k === 'p') {
         this.h.pause && this.h.pause();
+      } else if (k === 'm') {
+        this.h.music && this.h.music();
       } else if (k === 'enter') {
         this.h.enter && this.h.enter();
       }

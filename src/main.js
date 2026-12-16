@@ -1,7 +1,7 @@
 // 梦游小黑猫 —— 主循环与玩法逻辑
 import * as THREE from 'three';
-import { curveUniforms, instantiate } from './materials.js';
-import { THEMES, THEME_LEN, themeIndexAt } from './themes.js';
+import { curveUniforms, instantiate, vcBright } from './materials.js';
+import { THEMES, THEME_LEN, themeIndexAt, OBSTACLE_NAMES } from './themes.js';
 import { World, LANE_X } from './world.js';
 import { Cat } from './cat.js';
 import { Particles, Ambient, pointScale } from './particles.js';
@@ -157,6 +157,8 @@ function applyEnv(idx, k) {
   sun.color.copy(env.sun);
   sun.intensity = env.sunI;
   ambient.color.copy(env.ambient);
+  // 夜晚场景里让小鱼干更亮，保持金灿灿
+  vcBright.emissiveIntensity = 0.8 + env.stars * 1.6;
 }
 
 /* ---------------- 游戏状态 ---------------- */
@@ -207,6 +209,7 @@ const DEBUG_START = Math.max(0, Number(params.get('start')) || 0);
 if (params.has('debug')) {
   window.__dk = { G, CFG, renderer };
   window.__ents = () => world.entities;
+  window.__world = world;
 }
 
 function vibrate(p) {
@@ -482,20 +485,30 @@ bind('btnHelpClose', () => {
   sound.click();
   ui.show('help', false);
 });
-const toggleSound = () => {
+function toggleMusic() {
   sound.unlock();
-  sound.setMuted(!sound.muted);
-  ui.soundIcon(sound.muted);
-};
-bind('btnSound', toggleSound);
-bind('btnPauseSound', toggleSound);
-ui.soundIcon(sound.muted);
+  sound.setMusic(!sound.musicOn);
+  ui.audio(sound.musicOn, sound.sfxOn);
+  ui.pop(sound.musicOn ? '背景音乐 开' : '背景音乐 关', 'pink');
+}
+function toggleSfx() {
+  sound.unlock();
+  sound.setSfx(!sound.sfxOn);
+  sound.click();
+  ui.audio(sound.musicOn, sound.sfxOn);
+}
+bind('btnMusic', toggleMusic);
+bind('btnSfx', toggleSfx);
+bind('btnPauseMusic', toggleMusic);
+bind('btnPauseSfx', toggleSfx);
+ui.audio(sound.musicOn, sound.sfxOn);
 document.getElementById('best').textContent = G.best;
 
 new Input(document.getElementById('app'), {
   swipe: doSwipe,
   doubleTap: activateShadow,
   pause: () => (G.state === 'paused' ? resumeGame() : pauseGame()),
+  music: toggleMusic,
   enter: () => {
     if (G.state === 'menu') startGame();
     else if (G.state === 'over') startGame();
@@ -665,6 +678,8 @@ function updateRun(dt) {
   return dz;
 }
 
+const announced = new Set();
+
 function collide() {
   const catHW = 0.3;
   const catHD = 0.45;
@@ -684,6 +699,16 @@ function collide() {
       if (Math.abs(z) < 0.9 && Math.abs(e.obj.position.x - G.x) < 0.85 && Math.abs(e.obj.position.y - (G.y + 0.55)) < 1.0) collectFish(e);
       continue;
     }
+    // 第一次见到新障碍时提醒一下
+    if (e.kind === 'obs' && !e.announced && z < -8 && z > -24) {
+      e.announced = true;
+      const th = THEMES[themeIndexAt(e.d)].id;
+      const name = OBSTACLE_NAMES[th][e.type];
+      if (name && !announced.has(th + e.type)) {
+        announced.add(th + e.type);
+        ui.pop(name, 'gold');
+      }
+    }
     if (Math.abs(z) > 2.5) continue;
     if (e.kind === 'power') {
       if (Math.abs(z) < 1.0 && Math.abs(e.obj.position.x - G.x) < 1.0 && Math.abs(e.obj.position.y - (G.y + 0.55)) < 1.3) collectPower(e);
@@ -691,7 +716,7 @@ function collide() {
     }
     if (e.kind !== 'obs' || e.hitDone) continue;
     const b = e.box;
-    const ox = catHW + b.hw - Math.abs(G.x - LANE_X[e.lane]);
+    const ox = catHW + b.hw - Math.abs(G.x - e.x);
     const oz = catHD + b.hd - Math.abs(z);
     if (ox <= 0 || oz <= 0) continue;
     if (!(G.y < b.y1 && catTop > b.y0)) continue;
@@ -701,7 +726,7 @@ function collide() {
       e.hitDone = true;
       G.bonus += 30;
       ui.pop('穿影 +30', 'violet');
-      sparks.emit(LANE_X[e.lane], 1, z, '#b38bff', 12, { speed: 3, up: 1.5, size: 0.3, life: 0.6 });
+      sparks.emit(e.x, 1, z, '#b38bff', 12, { speed: 3, up: 1.5, size: 0.3, life: 0.6 });
       continue;
     }
     if (G.invuln > 0) continue;
@@ -714,8 +739,22 @@ function collide() {
       ui.pop('好险！', 'pink');
       continue;
     }
+    // 游走的小家伙从侧面蹭到你：只是轻轻撞一下
+    if (e.type === 'sway' && ox < oz * 0.8) {
+      e.hitDone = true;
+      G.shake = Math.max(G.shake, 0.2);
+      sound.bump();
+      ui.pop('好险！', 'pink');
+      continue;
+    }
     e.hitDone = true;
     hurt();
+    if (e.type === 'pit' && G.state === 'run') {
+      // 掉进坑里会被弹出来
+      G.grounded = false;
+      G.sliding = false;
+      G.vy = 8;
+    }
     if (G.state !== 'run') return;
   }
 }

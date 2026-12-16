@@ -1,14 +1,32 @@
 // 全部音效与音乐盒背景音乐都由 WebAudio 实时合成，无需音频文件
 const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+const MUSIC_VOL = 0.32;
+
+function load(k, d) {
+  try {
+    const v = localStorage.getItem(k);
+    return v === null ? d : v;
+  } catch (e) {
+    return d;
+  }
+}
+function save(k, v) {
+  try {
+    localStorage.setItem(k, v);
+  } catch (e) { /* 无痕模式可能不可用 */ }
+}
 
 export class Sound {
   constructor() {
     this.ctx = null;
-    this.muted = false;
-    try {
-      this.muted = localStorage.getItem('dk_muted') === '1';
-    } catch (e) { /* 无痕模式可能不可用 */ }
+    // 音效、背景音乐分开开关，并记住玩家的选择
+    this.sfxOn = load('dk_sfx', load('dk_muted', '0') === '1' ? '0' : '1') === '1';
+    this.musicOn = load('dk_music', '1') === '1';
     this.music = { on: false, step: 0, next: 0, theme: null };
+  }
+
+  get muted() {
+    return !this.sfxOn && !this.musicOn;
   }
 
   // 必须在用户点击中调用（iOS 限制）
@@ -18,10 +36,13 @@ export class Sound {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.7;
+      this.master.gain.value = 0.75;
       this.master.connect(this.ctx.destination);
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = this.sfxOn ? 1 : 0;
+      this.sfxBus.connect(this.master);
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = 0.32;
+      this.musicBus.gain.value = this.musicOn ? MUSIC_VOL : 0;
       this.musicBus.connect(this.master);
       this.timer = setInterval(() => this.schedule(), 40);
     }
@@ -35,16 +56,25 @@ export class Sound {
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
-  setMuted(m) {
-    this.muted = m;
-    try {
-      localStorage.setItem('dk_muted', m ? '1' : '0');
-    } catch (e) { /* ignore */ }
-    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.05);
+  setSfx(on) {
+    this.sfxOn = on;
+    save('dk_sfx', on ? '1' : '0');
+    if (this.sfxBus) this.sfxBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
+  }
+
+  setMusic(on) {
+    this.musicOn = on;
+    save('dk_music', on ? '1' : '0');
+    if (!this.musicBus) return;
+    // 淡入淡出，避免咔哒声；重新打开时从下一拍接上
+    this.musicBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, this.ctx.currentTime, 0.15);
+    if (on) this.music.next = Math.max(this.music.next, this.ctx.currentTime + 0.05);
   }
 
   tone(freq, dur = 0.15, { type = 'sine', vol = 0.3, slide = 0, delay = 0, bus } = {}) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx) return;
+    const target = bus || this.sfxBus;
+    if (target === this.sfxBus && !this.sfxOn) return;
     const t = this.ctx.currentTime + delay;
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -55,13 +85,13 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g);
-    g.connect(bus || this.master);
+    g.connect(target);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
 
   noise(dur = 0.2, vol = 0.2, freq = 1200) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || !this.sfxOn) return;
     const len = Math.floor(this.ctx.sampleRate * dur);
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = buf.getChannelData(0);
@@ -75,7 +105,7 @@ export class Sound {
     g.gain.value = vol;
     src.connect(f);
     f.connect(g);
-    g.connect(this.master);
+    g.connect(this.sfxBus);
     src.start();
   }
 
@@ -134,7 +164,12 @@ export class Sound {
   stopMusic() { this.music.on = false; }
 
   schedule() {
-    if (!this.ctx || !this.music.on || this.muted || !this.music.theme) return;
+    if (!this.ctx || !this.music.on || !this.music.theme) return;
+    if (!this.musicOn) {
+      // 关掉音乐时不排音符，只让节拍时钟往前走
+      this.music.next = Math.max(this.music.next, this.ctx.currentTime);
+      return;
+    }
     const th = this.music.theme;
     const stepDur = 60 / 112 / 2; // 八分音符
     while (this.music.next < this.ctx.currentTime + 0.15) {

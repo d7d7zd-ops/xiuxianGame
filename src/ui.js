@@ -16,7 +16,8 @@ export class UI {
       hud: $('hud'), hearts: $('hearts'), score: $('score'), dist: $('dist'), fish: $('fish'),
       powers: $('powers'), skill: $('btnSkill'), hint: $('hint'), banner: $('banner'), pops: $('pops'),
       menu: $('menu'), help: $('help'), pause: $('pause'), over: $('over'), flash: $('flash'),
-      vignette: $('vignette'), best: $('best'), sound: $('btnSound'), pauseSound: $('btnPauseSound'),
+      vignette: $('vignette'), best: $('best'), music: $('btnMusic'), sfx: $('btnSfx'),
+      pauseMusic: $('btnPauseMusic'), pauseSfx: $('btnPauseSfx'),
       loading: $('loading'),
     };
     this.cache = {};
@@ -100,6 +101,16 @@ export class UI {
   }
 
   pop(text, cls = '') {
+    // 排队显示，避免多条飘字叠在一起看不清
+    const now = performance.now();
+    const delay = Math.max(0, (this.nextPop || 0) - now);
+    if (delay > 2000) return;
+    this.nextPop = now + delay + 650;
+    if (delay > 0) setTimeout(() => this.showPop(text, cls), delay);
+    else this.showPop(text, cls);
+  }
+
+  showPop(text, cls) {
     const d = document.createElement('div');
     d.className = 'pop ' + cls;
     d.textContent = text;
@@ -124,10 +135,22 @@ export class UI {
     });
   }
 
-  soundIcon(muted) {
-    this.el.sound.innerHTML = muted
-      ? '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l5 6M21 9l-5 6" stroke="#3b2a55" stroke-width="2" stroke-linecap="round"/></svg>'
-      : '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#3b2a55" stroke-width="2" stroke-linecap="round"/></svg>';
-    this.el.pauseSound.textContent = '声音：' + (muted ? '关' : '开');
+  audio(musicOn, sfxOn) {
+    const slash = '<path d="M4 4l16 16" stroke="#3b2a55" stroke-width="2.4" stroke-linecap="round"/>';
+    this.el.music.innerHTML =
+      '<svg viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5" fill="none" stroke="#3b2a55" stroke-width="2" stroke-linejoin="round"/><ellipse cx="6.5" cy="17.5" rx="2.8" ry="2.2"/><ellipse cx="16.5" cy="15.5" rx="2.8" ry="2.2"/>' +
+      (musicOn ? '' : slash) + '</svg>';
+    this.el.sfx.innerHTML =
+      '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/>' +
+      (sfxOn ? '<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#3b2a55" stroke-width="2" stroke-linecap="round"/>' : '<path d="M16 9l5 6M21 9l-5 6" stroke="#3b2a55" stroke-width="2" stroke-linecap="round"/>') +
+      '</svg>';
+    this.el.music.classList.toggle('off', !musicOn);
+    this.el.sfx.classList.toggle('off', !sfxOn);
+    this.el.music.setAttribute('aria-pressed', musicOn);
+    this.el.sfx.setAttribute('aria-pressed', sfxOn);
+    this.el.music.setAttribute('aria-label', '背景音乐：' + (musicOn ? '开' : '关'));
+    this.el.sfx.setAttribute('aria-label', '音效：' + (sfxOn ? '开' : '关'));
+    this.el.pauseMusic.setAttribute('aria-checked', musicOn);
+    this.el.pauseSfx.setAttribute('aria-checked', sfxOn);
   }
 }

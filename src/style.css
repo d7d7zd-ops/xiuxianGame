@@ -73,7 +73,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   border-radius: 999px; padding: 4px 12px 4px 8px;
   box-shadow: 0 3px 0 rgba(59, 42, 85, .2);
 }
-.fishc svg { width: 28px; height: 18px; }
+.fishc svg { width: 32px; height: 19px; }
 .fishc b { font-family: var(--font-num); font-weight: 600; font-size: 20px; min-width: 1.4em; }
 
 .iconbtn {
@@ -189,7 +189,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   position: absolute; left: 50%; top: 46%;
   transform: translateX(-50%);
   font-family: var(--font-title); font-size: 24px; color: #fff;
-  text-shadow: 0 2px 0 rgba(59, 42, 85, .55);
+  text-shadow: 0 2px 0 rgba(59, 42, 85, .75), 0 0 8px rgba(59, 42, 85, .5);
   animation: floatUp 1.1s ease-out forwards; white-space: nowrap;
 }
 .pop.violet { color: #e7d8ff; }
@@ -279,7 +279,26 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 }
 .best b { font-family: var(--font-num); font-weight: 600; font-size: 20px; }
 
-.sound { position: absolute; top: calc(var(--sat) + 12px); right: calc(var(--sar) + 12px); }
+.audio-btns { position: absolute; top: calc(var(--sat) + 12px); right: calc(var(--sar) + 12px); display: flex; gap: 8px; }
+.audio-btns .iconbtn.off { background: rgba(255, 255, 255, .5); }
+.audio-btns .iconbtn.off svg { opacity: .55; }
+
+.toggles { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.toggle {
+  pointer-events: auto; min-height: 52px; width: 100%;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px 0 18px; border-radius: 18px; background: #fff;
+  font-size: 16px; font-weight: 700;
+}
+.toggle i {
+  width: 52px; height: 30px; border-radius: 15px; background: #d9d1e6; position: relative; transition: background .2s;
+}
+.toggle i::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 4px rgba(59, 42, 85, .3); transition: transform .2s;
+}
+.toggle[aria-checked='true'] i { background: var(--pink); }
+.toggle[aria-checked='true'] i::after { transform: translateX(22px); }
 
 .card {
   width: min(380px, 100%); max-height: 100%; overflow-y: auto;
@@ -302,6 +321,8 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .c-portal { background: linear-gradient(90deg, #ff6b8b, #ffa45c, #7ee38f, #6cc6ff, #a88bff); }
 .c-heart { background: #ff4f7b; }
 .c-side { background: #f5a623; }
+.c-obs { background: #8a5236; }
+.c-audio { background: #3b2a55; }
 
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .stats div { background: #fff; border-radius: 16px; padding: 10px 4px; text-align: center; }

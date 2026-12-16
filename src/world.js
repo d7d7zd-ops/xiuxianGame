@@ -1,6 +1,6 @@
 // 世界：循环地面、两侧装饰、障碍物 / 收集物 / 传送门的生成与回收
 import * as THREE from 'three';
-import { curve, gradientMap, instantiate } from './materials.js';
+import { curve, gradientMap, instantiate, vcBright, vcGlow } from './materials.js';
 import {
   THEMES, THEME_LEN, themeIndexAt, makeTextures, buildDecorLibrary, pickDecor,
   buildObstacleLibrary, buildPickups, buildPortal, OBSTACLE_BOX,
@@ -10,6 +10,8 @@ export const LANE_X = [-2.2, 0, 2.2];
 const TILE_LEN = 20;
 const TILE_COUNT = 9;
 const TRACK_W = 6.9;
+const ROLL_SPEED = 5; // 滚球自己的速度（叠加在世界速度上迎面而来）
+const ROLL_Y = 0.4;
 export const VIEW_AHEAD = 135;
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -29,6 +31,7 @@ export class World {
     this.pick = buildPickups();
     this.portalTpl = buildPortal();
     this.pools = new Map();
+    this.fishOutlineMat = curve(new THREE.MeshBasicMaterial({ color: '#fff6d2', side: THREE.BackSide }));
 
     this.buildTiles();
     this.reset();
@@ -127,18 +130,32 @@ export class World {
     const variants = this.obsLib[themeId][type];
     const vi = rndi(variants.length);
     const obj = this.obtain(`o:${themeId}:${type}:${vi}`, () => instantiate(variants[vi]));
-    obj.position.set(LANE_X[lane], 0, 0);
+    const y = type === 'roll' ? ROLL_Y : 0;
+    obj.position.set(LANE_X[lane], y, 0);
     obj.rotation.set(0, 0, 0);
     obj.scale.setScalar(1);
-    const e = { kind: 'obs', type, lane, d, y: 0, obj, box: OBSTACLE_BOX[type], alive: true };
+    const e = { kind: 'obs', type, lane, d, x: LANE_X[lane], y, obj, box: OBSTACLE_BOX[type], alive: true };
+    if (type === 'sway') {
+      // 在 lane 和 lane+1 两条跑道之间来回游走
+      e.mid = (LANE_X[lane] + LANE_X[lane + 1]) / 2;
+      e.phase = Math.random() * Math.PI * 2;
+      e.x = e.mid;
+    }
     this.entities.push(e);
     return e;
   }
 
   addFish(lane, d, y = 0.6) {
     const obj = this.obtain('fish', () => {
-      const g = instantiate(this.pick.fish);
-      g.scale.setScalar(1.25);
+      const f = this.pick.fish;
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(f.lit, vcBright);
+      const details = new THREE.Mesh(f.glow, vcGlow);
+      const outline = new THREE.Mesh(f.outline, this.fishOutlineMat);
+      outline.scale.set(1.09, 1.12, 1.2);
+      g.add(outline, body, details);
+      g.children.forEach((m) => (m.frustumCulled = false));
+      g.scale.setScalar(1.2);
       return g;
     });
     obj.position.set(LANE_X[lane], y, 0);
@@ -245,10 +262,14 @@ export class World {
       if (e.magnet) continue; // 被毛线球吸引的小鱼干由游戏逻辑控制位置
       const z = runDist - e.d;
       e.obj.position.z = z;
-      // 障碍物越过小猫后沉入地面，避免挡住镜头
-      if (e.kind === 'obs') e.obj.position.y = z > 1.2 ? -(z - 1.2) * (z - 1.2) * 0.5 : 0;
-      if (e.kind === 'fish') {
-        e.obj.rotation.y = t * 3 + e.d * 0.3;
+      if (e.kind === 'obs') {
+        this.animateObstacle(e, z, dt, t, runDist);
+        // 障碍物越过小猫后沉入地面，避免挡住镜头
+        if (z > 1.2) e.obj.position.y -= (z - 1.2) * (z - 1.2) * 0.5;
+      } else if (e.kind === 'fish') {
+        // 小鱼干：侧身对着镜头摇摆游动，而不是整圈旋转
+        e.obj.rotation.y = Math.sin(t * 2.2 + e.d * 0.7) * 0.55;
+        e.obj.rotation.z = Math.sin(t * 6 + e.d) * 0.12;
         e.obj.position.y = e.y + Math.sin(t * 4 + e.d) * 0.08;
       } else if (e.kind === 'power') {
         e.obj.rotation.y = t * 2;
@@ -256,6 +277,32 @@ export class World {
       } else if (e.kind === 'portal') {
         e.obj.userData.veil.material.opacity = 0.14 + Math.sin(t * 4) * 0.06;
       }
+    }
+  }
+
+  animateObstacle(e, z, dt, t, runDist) {
+    const o = e.obj;
+    if (e.type === 'roll') {
+      // 进入 40 米内开始迎面滚动
+      const ahead = e.d - runDist;
+      if (ahead < 40 && ahead > -3 && dt > 0) {
+        e.d -= ROLL_SPEED * dt;
+        o.rotation.x += (ROLL_SPEED / ROLL_Y) * dt;
+        o.position.z = runDist - e.d;
+      } else {
+        o.rotation.z = Math.sin(t * 3 + e.d) * 0.08;
+      }
+      o.position.y = ROLL_Y + Math.abs(Math.sin(t * 9 + e.d)) * 0.04;
+    } else if (e.type === 'sway') {
+      const s = Math.sin(t * 1.6 + e.phase);
+      e.x = e.mid + s * 1.15;
+      o.position.x = e.x;
+      const hop = Math.abs(Math.sin(t * 4.5 + e.phase));
+      o.position.y = hop * 0.18;
+      o.scale.set(1 + (1 - hop) * 0.08, 1 - (1 - hop) * 0.1, 1);
+      o.rotation.z = -Math.cos(t * 1.6 + e.phase) * 0.15;
+    } else {
+      o.position.y = 0;
     }
   }
 
@@ -277,44 +324,105 @@ export class World {
     }
 
     const lanes = [0, 1, 2];
-    const r = Math.random();
-    const powerRoll = Math.random();
+    const others = (l) => lanes.filter((x) => x !== l);
 
-    if (powerRoll < 0.11 && d > 120) {
+    if (Math.random() < 0.11 && d > 120) {
       // 道具行
       const lane = rndi(3);
       let type = pick(['bubble', 'yarn', 'bubble', 'yarn']);
       if (game.hearts < game.maxHearts && Math.random() < 0.45) type = 'heart';
       this.addPower(type, lane, d);
       this.fishLine((lane + 1 + rndi(2)) % 3, d - 6, 5);
-    } else if (r < 0.42 || diff < 0.08) {
-      // 单个障碍 + 旁边一排小鱼干
-      const type = pick(['low', 'low', 'high', 'block']);
-      const lane = rndi(3);
-      this.addObstacle(type, lane, d, th);
-      if (type === 'low' && Math.random() < 0.6) this.fishArc(lane, d, game.speed);
-      else this.fishLine(pick(lanes.filter((l) => l !== lane)), d - 5, 5);
-    } else if (r < 0.7) {
-      // 两个障碍，留一条路
-      const free = rndi(3);
-      const others = lanes.filter((l) => l !== free);
-      for (const l of others) {
-        const type = diff > 0.35 && Math.random() < 0.35 ? pick(['low', 'high']) : 'block';
-        this.addObstacle(type, l, d, th);
-      }
-      this.fishLine(free, d - 6, 6);
-    } else if (r < 0.84 && diff > 0.15) {
-      // 整排矮墙或整排横杆：全体跳 / 全体滑
-      const type = Math.random() < 0.55 ? 'low' : 'high';
-      for (const l of lanes) this.addObstacle(type, l, d, th);
-      if (type === 'low') this.fishArc(1, d, game.speed);
-      else this.fishLine(1, d - 2, 3, 0.35);
-    } else {
-      // 只有小鱼干的"喘息"行，在跑道间蛇形
-      let lane = rndi(3);
-      for (let i = 0; i < 8; i++) {
-        this.addFish(lane, d - 8 + i * 2.2);
-        if (i % 3 === 2) lane = Math.max(0, Math.min(2, lane + (Math.random() < 0.5 ? -1 : 1)));
+      this.spawnCursor += gap;
+      return;
+    }
+
+    const patterns = [
+      {
+        // 单个障碍 + 旁边一排小鱼干
+        w: 30,
+        f: () => {
+          const type = pick(['low', 'low', 'high', 'block']);
+          const lane = rndi(3);
+          this.addObstacle(type, lane, d, th);
+          if (type === 'low' && Math.random() < 0.6) this.fishArc(lane, d, game.speed);
+          else this.fishLine(pick(others(lane)), d - 5, 5);
+        },
+      },
+      {
+        // 两个障碍，留一条路
+        w: d > 60 ? 20 : 0,
+        f: () => {
+          const free = rndi(3);
+          for (const l of others(free)) {
+            const type = diff > 0.35 && Math.random() < 0.35 ? pick(['low', 'high', 'pit']) : 'block';
+            this.addObstacle(type, l, d, th);
+          }
+          this.fishLine(free, d - 6, 6);
+        },
+      },
+      {
+        // 整排矮墙或整排横杆：全体跳 / 全体滑
+        w: diff > 0.15 ? 10 : 0,
+        f: () => {
+          const type = Math.random() < 0.55 ? 'low' : 'high';
+          for (const l of lanes) this.addObstacle(type, l, d, th);
+          if (type === 'low') this.fishArc(1, d, game.speed);
+          else this.fishLine(1, d - 2, 3, 0.35);
+        },
+      },
+      {
+        // 坑：一开始只有一个，后面可能整排都是坑，必须跳
+        w: d > 150 ? 12 : 0,
+        f: () => {
+          const n = diff > 0.3 && Math.random() < 0.35 ? 3 : diff > 0.12 && Math.random() < 0.5 ? 2 : 1;
+          const ls = [...lanes].sort(() => Math.random() - 0.5).slice(0, n);
+          for (const l of ls) this.addObstacle('pit', l, d, th);
+          this.fishArc(ls[0], d, game.speed);
+        },
+      },
+      {
+        // 迎面滚来的球：跳过或者换道
+        w: d > 280 ? 11 : 0,
+        f: () => {
+          const lane = rndi(3);
+          this.addObstacle('roll', lane, d, th);
+          if (diff > 0.3 && Math.random() < 0.4) {
+            const l2 = pick(others(lane));
+            this.addObstacle('block', l2, d - 4, th);
+            this.fishLine(others(lane).find((x) => x !== l2), d - 8, 5);
+          } else {
+            this.fishLine(pick(others(lane)), d - 8, 5);
+          }
+        },
+      },
+      {
+        // 在两条跑道之间晃来晃去的小家伙，第三条跑道是安全的
+        w: d > 420 ? 10 : 0,
+        f: () => {
+          const a = rndi(2);
+          this.addObstacle('sway', a, d, th);
+          this.fishLine(a === 0 ? 2 : 0, d - 6, 6);
+        },
+      },
+      {
+        // 只有小鱼干的"喘息"行，在跑道间蛇形
+        w: 9,
+        f: () => {
+          let lane = rndi(3);
+          for (let i = 0; i < 8; i++) {
+            this.addFish(lane, d - 8 + i * 2.2);
+            if (i % 3 === 2) lane = Math.max(0, Math.min(2, lane + (Math.random() < 0.5 ? -1 : 1)));
+          }
+        },
+      },
+    ];
+    const total = patterns.reduce((sum, p) => sum + p.w, 0);
+    let roll = Math.random() * total;
+    for (const p of patterns) {
+      if ((roll -= p.w) <= 0) {
+        p.f();
+        break;
       }
     }
     this.spawnCursor += gap;

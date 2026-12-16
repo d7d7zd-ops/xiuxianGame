@@ -31,7 +31,7 @@
         </div>
         <div class="right">
           <div class="fishc">
-            <svg viewBox="0 0 40 24" aria-hidden="true"><path d="M3 12c5-9 18-10 25-2l9-7v18l-9-7c-7 8-20 7-25-2z" fill="#ffc93c" stroke="#b9771b" stroke-width="2" stroke-linejoin="round"/><circle cx="10" cy="10" r="2" fill="#3b2a55"/></svg>
+            <svg viewBox="0 0 44 26" aria-hidden="true"><defs><linearGradient id="fishGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffa621"/><stop offset="1" stop-color="#fff2a6"/></linearGradient></defs><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="url(#fishGrad)" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/><circle cx="9.5" cy="11.2" r="1.6" fill="#2b1d3a"/><path d="M15 8q3 5 0 10" fill="none" stroke="#f08a16" stroke-width="1.4" stroke-linecap="round"/></svg>
             <b id="fish">0</b>
           </div>
           <button data-ui id="btnPause" class="iconbtn" aria-label="暂停">
@@ -73,7 +73,10 @@
           <button data-ui id="btnHelp" class="ghost">玩法说明</button>
         </div>
       </div>
-      <button data-ui id="btnSound" class="iconbtn sound" aria-label="声音"></button>
+      <div class="audio-btns">
+        <button data-ui id="btnMusic" class="iconbtn" aria-label="背景音乐" aria-pressed="true"></button>
+        <button data-ui id="btnSfx" class="iconbtn" aria-label="音效" aria-pressed="true"></button>
+      </div>
     </section>
 
     <!-- 玩法说明 -->
@@ -87,6 +90,8 @@
           <li><b class="c-portal">彩虹传送门</b>每跑 500 米穿过一道彩虹门，进入下一个童话场景：糖果王国 → 月光蘑菇林 → 云端天空城。</li>
           <li><b class="c-heart">九命猫</b>小猫有 3 颗心，撞到障碍只会掉一颗心；路上还能捡到爱心。倒下后可以用 30 条小鱼干续命一次。</li>
           <li><b class="c-side">侧面轻碰</b>换道时擦到大障碍的侧面不会受伤，小猫会自动弹回原跑道。</li>
+          <li><b class="c-obs">各种障碍</b>矮墙和坑要跳过，横杆要钻过，大礼盒要绕开；迎面滚来的球可以跳过也可以换道；晃来晃去的小家伙只在两条跑道之间游走，第三条路最安全。</li>
+          <li><b class="c-audio">声音</b>主页右上角和暂停菜单里可以分别开关背景音乐和音效（电脑上按 M 切换音乐）。</li>
         </ul>
         <button data-ui id="btnHelpClose" class="big">知道啦</button>
       </div>
@@ -97,10 +102,11 @@
       <div class="card">
         <h2>休息一下</h2>
         <button data-ui id="btnResume" class="big">继续</button>
-        <div class="row">
-          <button data-ui id="btnPauseSound" class="ghost">声音：开</button>
-          <button data-ui id="btnQuit" class="ghost">回到主页</button>
+        <div class="toggles">
+          <button data-ui id="btnPauseMusic" class="toggle" role="switch" aria-checked="true"><span>背景音乐</span><i></i></button>
+          <button data-ui id="btnPauseSfx" class="toggle" role="switch" aria-checked="true"><span>音效</span><i></i></button>
         </div>
+        <button data-ui id="btnQuit" class="ghost">回到主页</button>
       </div>
     </section>
 

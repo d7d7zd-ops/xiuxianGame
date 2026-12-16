@@ -1,6 +1,6 @@
 // 三个童话场景：配色、地面贴图、装饰道具、障碍物
 import * as THREE from 'three';
-import { G, makeProp } from './materials.js';
+import { G, makeProp, mergeParts } from './materials.js';
 
 export const THEME_LEN = 500; // 每个场景的长度（米）
 
@@ -366,7 +366,60 @@ export const OBSTACLE_BOX = {
   low: { hw: 0.85, hd: 0.3, y0: 0, y1: 0.72 },
   high: { hw: 0.95, hd: 0.25, y0: 0.9, y1: 2.4 },
   block: { hw: 0.9, hd: 0.85, y0: 0, y1: 2.4 },
+  pit: { hw: 0.8, hd: 0.7, y0: -1, y1: 0.06, pit: true }, // 坑：只有贴地时才会掉进去
+  roll: { hw: 0.45, hd: 0.38, y0: 0, y1: 0.68 }, // 迎面滚来的球：跳过或换道
+  sway: { hw: 0.6, hd: 0.45, y0: 0, y1: 2.2 }, // 左右游走：看准时机绕开
 };
+
+export const OBSTACLE_TYPES = ['low', 'high', 'block', 'pit', 'roll', 'sway'];
+
+// 第一次遇到新障碍时的提示
+export const OBSTACLE_NAMES = {
+  candy: { pit: '巧克力泥潭，跳过去！', roll: '滚滚糖球来啦！', sway: '果冻精灵在晃悠~' },
+  forest: { pit: '星空裂缝，跳过去！', roll: '刺刺栗子滚过来了！', sway: '萤火幽灵飘来飘去~' },
+  cloud: { pit: '云朵破洞，跳过去！', roll: '彩虹球滚过来了！', sway: '云朵绵羊在散步~' },
+};
+
+/* ---- 新障碍的公共零件 ---- */
+const RING = new THREE.TorusGeometry(0.375, 0.035, 8, 32);
+const _q = new THREE.Quaternion();
+const _eu = new THREE.Euler();
+const _up = new THREE.Vector3(0, 1, 0);
+// 让圆锥 / 圆柱沿某个方向朝外
+function along(dir) {
+  _q.setFromUnitVectors(_up, dir.clone().normalize());
+  _eu.setFromQuaternion(_q);
+  return [_eu.x, _eu.y, _eu.z];
+}
+function fibDirs(n) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.399963;
+    out.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+  }
+  return out;
+}
+function pitBase(fill, rim, extras = []) {
+  return [
+    { g: G.cyl, c: fill, p: [0, 0.0, 0], s: [0.88, 0.03, 0.8] },
+    { g: G.torus, c: rim, p: [0, 0.03, 0], r: [Math.PI / 2, 0, 0], s: [0.95, 0.88, 0.3] },
+    ...extras,
+  ];
+}
+// 可爱的脸：一对眼睛 + 笑嘴 + 腮红（朝向 +z，也就是朝着小猫）
+function face(y, z, spread = 0.18, size = 1) {
+  return [
+    { g: G.sphere, c: '#2b1d3a', p: [-spread, y, z], s: [0.06 * size, 0.075 * size, 0.04] },
+    { g: G.sphere, c: '#2b1d3a', p: [spread, y, z], s: [0.06 * size, 0.075 * size, 0.04] },
+    { g: G.sphere, c: '#ffffff', p: [-spread + 0.02, y + 0.03, z + 0.03], s: 0.02 * size },
+    { g: G.sphere, c: '#ffffff', p: [spread + 0.02, y + 0.03, z + 0.03], s: 0.02 * size },
+    { g: torusArc(0.06 * size, 0.014), c: '#2b1d3a', p: [0, y - 0.07, z], r: [0, 0, Math.PI] },
+    { g: G.sphere, c: '#ff8fb5', p: [-spread - 0.08, y - 0.07, z - 0.02], s: [0.05, 0.03, 0.02] },
+    { g: G.sphere, c: '#ff8fb5', p: [spread + 0.08, y - 0.07, z - 0.02], s: [0.05, 0.03, 0.02] },
+  ];
+}
 
 function candyObstacles() {
   const low = () => {
@@ -398,7 +451,38 @@ function candyObstacles() {
       { g: G.torus, c: '#ff4f7b', p: [0.3, 2.05, 0], r: [0, 0, -0.6], s: [0.32, 0.26, 0.5] },
     ]);
   };
-  return { low, high, block };
+  const pit = () => {
+    const extras = [];
+    for (let i = 0; i < 5; i++) extras.push({ g: G.sphere, c: '#a8673f', p: [rnd(-0.5, 0.5), 0.02, rnd(-0.45, 0.45)], s: [rnd(0.08, 0.16), 0.02, rnd(0.05, 0.1)] });
+    for (let i = 0; i < 3; i++) extras.push({ g: G.hemi, c: '#7d4529', p: [rnd(-0.4, 0.4), 0.0, rnd(-0.4, 0.4)], s: rnd(0.06, 0.1) });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      extras.push({ g: G.box, c: pick(PASTEL), p: [Math.cos(a) * 0.95, 0.1, Math.sin(a) * 0.88], r: [0, -a, 0.3], s: [0.14, 0.04, 0.04] });
+    }
+    return makeProp(pitBase('#5a2e18', '#ffc2dc', extras));
+  };
+  const roll = () => {
+    const c = pick(['#ff6fae', '#6cc6ff', '#ffb347']);
+    const parts = [
+      { g: G.sphereHi, c, s: 0.38 },
+      { g: RING, c: '#ffffff' },
+      { g: RING, c: '#ffffff', r: [0, Math.PI / 2, 0] },
+    ];
+    for (const d of fibDirs(10)) parts.push({ g: G.sphere, c: pick(PASTEL), p: [d.x * 0.36, d.y * 0.36, d.z * 0.36], s: 0.055 });
+    return makeProp(parts);
+  };
+  const sway = () => {
+    const c = pick(['#7ee8b0', '#ff9fc7', '#a88bff']);
+    return makeProp([
+      { g: G.sphereHi, c, p: [0, 0.72, 0], s: [0.68, 0.72, 0.58] },
+      { g: G.sphere, c: '#ffffff', p: [-0.22, 1.12, 0.25], s: [0.12, 0.08, 0.06] },
+      { g: G.sphere, c, p: [-0.42, 1.25, 0], s: 0.17 },
+      { g: G.sphere, c, p: [0.42, 1.25, 0], s: 0.17 },
+      { g: G.cyl, c: '#ffffff', p: [0, 0.05, 0], s: [0.66, 0.1, 0.56] },
+      ...face(0.82, 0.56),
+    ]);
+  };
+  return { low, high, block, pit, roll, sway };
 }
 
 function forestObstacles() {
@@ -438,7 +522,36 @@ function forestObstacles() {
     glow.push({ g: G.sphere, c: '#fff6ff', p: [0, 2.38, 0], s: 0.16 });
     return makeProp([{ g: G.cyl, c: '#efe4ff', p: [0, 0.75, 0], s: [0.5, 1.5, 0.5] }], glow);
   };
-  return { low, high, block };
+  const pit = () => {
+    const glow = [];
+    for (let i = 0; i < 9; i++) glow.push({ g: G.octa, c: pick(['#ffffff', '#9ffcff', '#fff3a0']), p: [rnd(-0.55, 0.55), 0.025, rnd(-0.5, 0.5)], r: [Math.PI / 2, 0, rnd(0, 3)], s: [0.04, 0.04, 0.005] });
+    for (let i = 0; i < 4; i++) {
+      const a = rnd(0, Math.PI * 2);
+      glow.push({ g: G.hemi, c: pick(['#62f5ff', '#ff7ae6']), p: [Math.cos(a) * 0.95, 0.08, Math.sin(a) * 0.88], s: [0.1, 0.08, 0.1] });
+    }
+    glow.push({ g: G.torus, c: '#62f5ff', p: [0, 0.05, 0], r: [Math.PI / 2, 0, 0], s: [0.97, 0.9, 0.12] });
+    return makeProp(pitBase('#0b0820', '#2b6c86'), glow);
+  };
+  const roll = () => {
+    const parts = [{ g: G.sphereHi, c: '#8a5a3c', s: 0.3 }];
+    for (const d of fibDirs(22)) parts.push({ g: G.cone, c: '#5a3a26', p: [d.x * 0.33, d.y * 0.33, d.z * 0.33], r: along(d), s: [0.06, 0.16, 0.06] });
+    parts.push({ g: G.sphere, c: '#c9a27a', p: [0, 0.27, 0], s: [0.16, 0.06, 0.16] });
+    return makeProp(parts);
+  };
+  const sway = () => {
+    const c = pick(['#e6dcff', '#c9f7ff', '#ffd9f3']);
+    const glow = [
+      { g: G.sphereHi, c, p: [0, 1.25, 0], s: [0.52, 0.55, 0.48] },
+      { g: G.cone, c, p: [0, 0.82, 0], s: [0.52, 0.7, 0.48] },
+    ];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      glow.push({ g: G.sphere, c, p: [Math.cos(a) * 0.4, 0.5, Math.sin(a) * 0.36], s: 0.14 });
+    }
+    glow.push({ g: G.sphere, c: '#fff3a0', p: [0.55, 1.05, 0.1], s: 0.12 });
+    return makeProp([{ g: G.cyl, c: '#8a6a4a', p: [0.5, 1.2, 0.1], r: [0, 0, 0.6], s: [0.02, 0.35, 0.02] }], [...glow, ...face(1.28, 0.47, 0.15)]);
+  };
+  return { low, high, block, pit, roll, sway };
 }
 
 function cloudObstacles() {
@@ -456,7 +569,46 @@ function cloudObstacles() {
     return makeProp(lit, glow);
   };
   const block = () => tower(1.75, true);
-  return { low, high, block };
+  const pit = () => {
+    const extras = [{ g: G.cyl, c: '#bfe4ff', p: [0, 0.01, 0], s: [0.5, 0.03, 0.45] }];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      extras.push({ g: G.sphere, c: '#ffffff', p: [Math.cos(a) * 0.92, 0.06, Math.sin(a) * 0.85], s: rnd(0.16, 0.24) });
+    }
+    return makeProp(pitBase('#6db8ff', '#ffffff', extras));
+  };
+  const roll = () => {
+    // 彩虹沙滩球：竖向彩色瓣，从任何角度看都很醒目
+    const parts = RAINBOW.map((c, i) => ({
+      g: new THREE.SphereGeometry(0.38, 6, 12, (i / 6) * Math.PI * 2, Math.PI / 3),
+      c,
+    }));
+    parts.push({ g: G.sphere, c: '#ffffff', p: [0, 0.37, 0], s: [0.1, 0.03, 0.1] });
+    parts.push({ g: G.sphere, c: '#ffffff', p: [0, -0.37, 0], s: [0.1, 0.03, 0.1] });
+    return makeProp(parts);
+  };
+  const sway = () => {
+    const lit = [];
+    for (const [x, y, z, r] of [[0, 0.75, 0, 0.42], [-0.32, 0.72, 0.05, 0.3], [0.32, 0.72, 0.05, 0.3], [0, 0.98, -0.05, 0.32], [-0.18, 0.6, -0.25, 0.3], [0.2, 0.62, -0.25, 0.3]]) {
+      lit.push({ g: G.sphere, c: '#ffffff', p: [x, y, z], s: r });
+    }
+    lit.push({ g: G.sphereHi, c: '#5a4c6e', p: [0, 0.82, 0.42], s: [0.24, 0.26, 0.22] });
+    lit.push({ g: G.sphere, c: '#5a4c6e', p: [-0.27, 0.9, 0.38], r: [0, 0, 0.8], s: [0.12, 0.06, 0.05] });
+    lit.push({ g: G.sphere, c: '#5a4c6e', p: [0.27, 0.9, 0.38], r: [0, 0, -0.8], s: [0.12, 0.06, 0.05] });
+    for (const [x, z] of [[-0.22, 0.2], [0.22, 0.2], [-0.22, -0.25], [0.22, -0.25]]) {
+      lit.push({ g: G.cyl, c: '#5a4c6e', p: [x, 0.2, z], s: [0.06, 0.4, 0.06] });
+    }
+    const glow = [
+      { g: G.sphere, c: '#ffffff', p: [-0.09, 0.86, 0.62], s: [0.05, 0.06, 0.03] },
+      { g: G.sphere, c: '#ffffff', p: [0.09, 0.86, 0.62], s: [0.05, 0.06, 0.03] },
+      { g: G.sphere, c: '#2b1d3a', p: [-0.09, 0.85, 0.645], s: 0.028 },
+      { g: G.sphere, c: '#2b1d3a', p: [0.09, 0.85, 0.645], s: 0.028 },
+      { g: G.sphere, c: '#ff8fb5', p: [-0.15, 0.76, 0.6], s: [0.04, 0.025, 0.02] },
+      { g: G.sphere, c: '#ff8fb5', p: [0.15, 0.76, 0.6], s: [0.04, 0.025, 0.02] },
+    ];
+    return makeProp(lit, glow);
+  };
+  return { low, high, block, pit, roll, sway };
 }
 
 export function buildObstacleLibrary() {
@@ -464,7 +616,7 @@ export function buildObstacleLibrary() {
   const lib = {};
   for (const k of Object.keys(sets)) {
     lib[k] = {};
-    for (const type of ['low', 'high', 'block']) {
+    for (const type of OBSTACLE_TYPES) {
       lib[k][type] = [sets[k][type](), sets[k][type](), sets[k][type]()];
     }
   }
@@ -472,14 +624,75 @@ export function buildObstacleLibrary() {
 }
 
 /* ---------------- 收集物 ---------------- */
+// 小鱼干：鱼形轮廓挤出 + 圆润倒角，背深腹浅的渐变，带鳍、鳃线、鳞片、大眼睛和腮红
+const LOW_SPHERE = new THREE.SphereGeometry(1, 8, 6);
+const smallArc = (r, tube, arc) => new THREE.TorusGeometry(r, tube, 3, 6, arc);
+function buildFish() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.42, 0.0);
+  shape.bezierCurveTo(-0.4, 0.17, -0.18, 0.27, 0.04, 0.2);
+  shape.bezierCurveTo(0.14, 0.16, 0.2, 0.09, 0.25, 0.05);
+  shape.lineTo(0.43, 0.21);
+  shape.quadraticCurveTo(0.47, 0.14, 0.38, 0.0);
+  shape.quadraticCurveTo(0.47, -0.14, 0.43, -0.21);
+  shape.lineTo(0.25, -0.05);
+  shape.bezierCurveTo(0.2, -0.09, 0.14, -0.16, 0.04, -0.19);
+  shape.bezierCurveTo(-0.18, -0.25, -0.4, -0.16, -0.42, 0.0);
+  const depth = 0.1;
+  const body = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.05, bevelSegments: 3, curveSegments: 8,
+  });
+  body.translate(0, 0, -depth / 2);
+  body.computeVertexNormals();
+
+  const finShape = new THREE.Shape();
+  finShape.moveTo(-0.1, 0);
+  finShape.quadraticCurveTo(0.02, 0.16, 0.16, 0.12);
+  finShape.quadraticCurveTo(0.1, 0.04, 0.12, -0.02);
+  const fin = new THREE.ExtrudeGeometry(finShape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1, curveSegments: 4 });
+  fin.translate(0, 0, -0.01);
+
+  const back = new THREE.Color('#ffa621');
+  const belly = new THREE.Color('#fff2a6');
+  const tail = new THREE.Color('#ff7d3b');
+  const tmp = new THREE.Color();
+  const bodyColor = (x, y, z, c) => {
+    const k = THREE.MathUtils.smoothstep(y, -0.2, 0.18);
+    c.copy(belly).lerp(back, k);
+    const tk = THREE.MathUtils.smoothstep(x, 0.18, 0.42);
+    c.lerp(tmp.copy(tail), tk * 0.85);
+  };
+
+  const zS = 0.118; // 身体侧面（含倒角）的位置
+  const lit = [
+    { g: body, c: '#ffffff', colorFn: bodyColor },
+    { g: fin, c: '#ff9b2f', p: [-0.02, 0.17, 0], r: [0, 0, -0.15] },
+    { g: fin, c: '#ffb347', p: [0.0, -0.16, 0], r: [Math.PI, 0, 0.25], s: [0.7, 0.7, 1] },
+  ];
+  const glow = [];
+  for (const side of [-1, 1]) {
+    const z = side * zS;
+    const rotY = side > 0 ? 0 : Math.PI;
+    // 鳃线
+    lit.push({ g: smallArc(0.11, 0.013, Math.PI * 0.75), c: '#f08a16', p: [-0.25, 0, z], r: [0, rotY, -Math.PI * 0.375] });
+    // 鳞片
+    for (const [x, y] of [[-0.03, 0.04], [0.07, 0.07], [0.07, -0.03]]) {
+      lit.push({ g: smallArc(0.045, 0.011, Math.PI * 0.8), c: '#f5a01e', p: [x, y, z - side * 0.012], r: [0, rotY, -Math.PI * 0.4] });
+    }
+    // 眼睛：眼白 + 瞳孔 + 高光
+    glow.push({ g: LOW_SPHERE, c: '#ffffff', p: [-0.26, 0.06, z], s: [0.065, 0.07, 0.03] });
+    glow.push({ g: LOW_SPHERE, c: '#2b1d3a', p: [-0.27, 0.055, z + side * 0.02], s: [0.042, 0.048, 0.02] });
+    glow.push({ g: LOW_SPHERE, c: '#ffffff', p: [-0.285, 0.075, z + side * 0.035], s: 0.014 });
+    // 腮红
+    glow.push({ g: LOW_SPHERE, c: '#ff8fa8', p: [-0.31, -0.06, z - side * 0.01], s: [0.035, 0.02, 0.01] });
+    // 嘴
+    lit.push({ g: smallArc(0.025, 0.009, Math.PI), c: '#c2571a', p: [-0.39, -0.03, z - side * 0.04], r: [0, rotY, Math.PI] });
+  }
+  return { lit: mergeParts(lit), glow: mergeParts(glow), outline: body };
+}
+
 export function buildPickups() {
-  const fish = makeProp([], [
-    { g: G.sphere, c: '#ffc93c', p: [0, 0, 0], s: [0.34, 0.2, 0.09] },
-    { g: G.sphere, c: '#fff0a8', p: [0.02, -0.05, 0.02], s: [0.24, 0.1, 0.08] },
-    { g: G.cone, c: '#ff9d2e', p: [0.4, 0, 0], r: [0, 0, Math.PI / 2], s: [0.17, 0.2, 0.06] },
-    { g: G.sphere, c: '#3b2a55', p: [-0.2, 0.05, 0.07], s: 0.04 },
-    { g: G.sphere, c: '#3b2a55', p: [-0.2, 0.05, -0.07], s: 0.04 },
-  ]);
+  const fish = buildFish();
   const yarn = makeProp([
     { g: G.sphere, c: '#ff7fb6', s: 0.42 },
     { g: G.torus, c: '#ffc2dc', r: [0.3, 0, 0], s: [0.42, 0.42, 0.25] },
