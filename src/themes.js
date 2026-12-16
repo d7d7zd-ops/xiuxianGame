@@ -1,0 +1,508 @@
+// 三个童话场景：配色、地面贴图、装饰道具、障碍物
+import * as THREE from 'three';
+import { G, makeProp } from './materials.js';
+
+export const THEME_LEN = 500; // 每个场景的长度（米）
+
+export const THEMES = [
+  {
+    id: 'candy',
+    name: '糖果王国',
+    sub: '甜甜的风里飘着棉花糖',
+    skyTop: '#ff9fd8', skyBot: '#ffe9cc', fog: '#ffd9e8', fogNear: 32, fogFar: 130,
+    hemiSky: '#ffffff', hemiGround: '#ffb3d9', hemiI: 1.7, sun: '#fff1dc', sunI: 1.3,
+    glow: '#fff6c0', stars: 0, ambient: '#ffffff',
+    edge: '#ff8fc0',
+    scale: [0, 2, 4, 5, 7, 9, 11], root: 72,
+  },
+  {
+    id: 'forest',
+    name: '月光蘑菇林',
+    sub: '萤火虫为你点亮回家的路',
+    skyTop: '#0d0a2c', skyBot: '#4c3190', fog: '#2e2263', fogNear: 22, fogFar: 115,
+    hemiSky: '#a597ff', hemiGround: '#24305a', hemiI: 1.35, sun: '#c2cbff', sunI: 1.0,
+    glow: '#eef0ff', stars: 1, ambient: '#d8ff7a',
+    edge: '#9d7bff',
+    scale: [0, 2, 3, 5, 7, 8, 10], root: 69,
+  },
+  {
+    id: 'cloud',
+    name: '云端天空城',
+    sub: '踩着彩虹，跑向星星',
+    skyTop: '#4fa9ff', skyBot: '#eaf7ff', fog: '#d6edff', fogNear: 32, fogFar: 130,
+    hemiSky: '#ffffff', hemiGround: '#a8d6ff', hemiI: 1.7, sun: '#ffffff', sunI: 1.2,
+    glow: '#fffbe0', stars: 0, ambient: '#ffffff',
+    edge: '#ffd36e',
+    scale: [0, 2, 4, 6, 7, 9, 11], root: 74,
+  },
+];
+
+export function themeIndexAt(d) {
+  return Math.max(0, Math.floor(d / THEME_LEN)) % THEMES.length;
+}
+
+/* ---------------- 程序化地面贴图 ---------------- */
+function canvasTex(w, h, draw, repeatY) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  draw(ctx, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, repeatY);
+  t.anisotropy = 4;
+  return t;
+}
+
+function dots(ctx, w, h, n, colors, rMin, rMax, seed = 1) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.arc(rnd() * w, rnd() * h, rMin + rnd() * (rMax - rMin), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// 跑道 3 条：贴图横向覆盖整条跑道（宽 6.9），分道线在 0.34 / 0.66
+function laneDividers(ctx, w, h, color, kind) {
+  ctx.fillStyle = color;
+  for (const u of [0.34, 0.66]) {
+    for (let y = 8; y < h; y += 32) {
+      ctx.beginPath();
+      if (kind === 'star') {
+        const cx = u * w, cy = y + 8, r = 6;
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+          const rr = i % 2 ? r * 0.45 : r;
+          ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+        }
+      } else {
+        ctx.arc(u * w, y + 8, 4.5, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+  }
+}
+
+export function makeTextures() {
+  const track = {
+    candy: canvasTex(256, 256, (ctx, w, h) => {
+      for (let r = 0; r < 4; r++)
+        for (let c = 0; c < 3; c++) {
+          ctx.fillStyle = (r + c) % 2 ? '#ffe2ee' : '#fff5e8';
+          ctx.fillRect((c * w) / 3, (r * h) / 4, w / 3, h / 4);
+        }
+      dots(ctx, w, h, 50, ['#ff9ac8', '#9ad9ff', '#ffe27a', '#b9f5b0'], 1.5, 3, 7);
+      laneDividers(ctx, w, h, '#ff7fb6', 'dot');
+    }, 4),
+    forest: canvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#3b3168';
+      ctx.fillRect(0, 0, w, h);
+      let s = 3;
+      const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+      for (let r = 0; r < 6; r++)
+        for (let c = 0; c < 4; c++) {
+          const off = r % 2 ? 32 : 0;
+          ctx.fillStyle = ['#5b4c94', '#544587', '#62529e'][Math.floor(rnd() * 3)];
+          const x = c * 64 + off - 28, y = r * 43 + 3;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x + 3, y, 58, 38, 10);
+          else ctx.rect(x + 3, y, 58, 38);
+          ctx.fill();
+        }
+      laneDividers(ctx, w, h, '#7ff3ff', 'dot');
+    }, 4),
+    cloud: canvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#d9eeff';
+      ctx.lineWidth = 6;
+      for (let y = 0; y < h; y += 64) {
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 8) ctx.lineTo(x, y + 20 + Math.sin(x / 20) * 8);
+        ctx.stroke();
+      }
+      laneDividers(ctx, w, h, '#ffc94d', 'star');
+    }, 4),
+  };
+  const side = {
+    candy: canvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#b9f0cc';
+      ctx.fillRect(0, 0, w, h);
+      dots(ctx, w, h, 90, ['#ffffff', '#ffb6d9', '#fff3a6'], 2, 5, 11);
+    }, 3),
+    forest: canvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#243a5e';
+      ctx.fillRect(0, 0, w, h);
+      dots(ctx, w, h, 40, ['#2d4a70', '#1e3354'], 10, 24, 5);
+      dots(ctx, w, h, 40, ['#9ffcff', '#d9ff7a'], 1, 2.2, 9);
+    }, 3),
+    cloud: canvasTex(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#e6f4ff';
+      ctx.fillRect(0, 0, w, h);
+      dots(ctx, w, h, 60, ['#ffffff', '#f4faff'], 10, 26, 13);
+    }, 3),
+  };
+  return { track, side };
+}
+
+/* ---------------- 道具模板 ---------------- */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const PASTEL = ['#ff8fc7', '#8fd6ff', '#ffd66b', '#b48cff', '#7ee8b0', '#ff9f80'];
+const RAINBOW = ['#ff6b8b', '#ffa45c', '#ffe066', '#7ee38f', '#6cc6ff', '#a88bff'];
+
+function torusArc(r, tube, arc = Math.PI) {
+  return new THREE.TorusGeometry(r, tube, 8, 28, arc);
+}
+
+function lollipop(color) {
+  const h = rnd(2.4, 3.6);
+  return makeProp([
+    { g: G.cyl, c: '#ffffff', p: [0, h / 2, 0], s: [0.07, h, 0.07] },
+    { g: G.cyl, c: color, p: [0, h, 0], r: [Math.PI / 2, 0, 0], s: [0.85, 0.2, 0.85] },
+    { g: G.torus, c: '#ffffff', p: [0, h, 0.11], s: [0.55, 0.55, 0.5] },
+    { g: G.torus, c: '#ffffff', p: [0, h, 0.11], s: [0.27, 0.27, 0.5] },
+    { g: G.torus, c: '#ffffff', p: [0, h, -0.11], s: [0.55, 0.55, 0.5] },
+  ]);
+}
+
+function candyCane(h = 2.6, color = '#ff4f7b') {
+  const parts = [];
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    parts.push({ g: G.cyl, c: i % 2 ? '#ffffff' : color, p: [0, (h / n) * (i + 0.5), 0], s: [0.13, h / n, 0.13] });
+  }
+  parts.push({ g: torusArc(0.38, 0.13), c: color, p: [0.38, h, 0] });
+  return parts;
+}
+
+function cupcake() {
+  const wrap = new THREE.CylinderGeometry(1, 0.75, 1, 14);
+  const c = pick(PASTEL);
+  const parts = [
+    { g: wrap, c: '#f6c48f', p: [0, 0.6, 0], s: 1.2 },
+    { g: G.sphere, c, p: [0, 1.25, 0], s: [1.3, 0.85, 1.3] },
+    { g: G.sphere, c: '#ffffff', p: [0, 1.85, 0], s: [0.75, 0.5, 0.75] },
+    { g: G.sphere, c: '#ff3d5e', p: [0, 2.35, 0], s: 0.24 },
+  ];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    parts.push({ g: G.box, c: pick(PASTEL), p: [Math.cos(a) * 0.9, 1.6, Math.sin(a) * 0.9], r: [0, a, 0.6], s: [0.25, 0.07, 0.07] });
+  }
+  return makeProp(parts);
+}
+
+function gumdrop() {
+  return makeProp([
+    { g: G.hemi, c: pick(PASTEL), s: [rnd(0.5, 0.8), rnd(0.8, 1.2), rnd(0.5, 0.8)] },
+  ]);
+}
+
+function cottonTree() {
+  const c1 = pick(['#ffb6dc', '#b8e4ff', '#e2c8ff']);
+  const h = rnd(2, 3);
+  return makeProp([
+    { g: G.cyl, c: '#fff4e6', p: [0, h / 2, 0], s: [0.1, h, 0.1] },
+    { g: G.sphere, c: c1, p: [0, h + 0.4, 0], s: 1.0 },
+    { g: G.sphere, c: c1, p: [0.7, h + 0.1, 0.2], s: 0.7 },
+    { g: G.sphere, c: c1, p: [-0.65, h + 0.2, -0.1], s: 0.75 },
+    { g: G.sphere, c: '#ffffff', p: [0.2, h + 1.1, 0.2], s: 0.45 },
+  ]);
+}
+
+function donut() {
+  const c = pick(['#ff8fc7', '#8b5a3c', '#b48cff']);
+  return makeProp([
+    { g: G.torus, c: '#f1b874', p: [0, 1.05, 0], s: [0.8, 0.8, 1.2] },
+    { g: G.torus, c, p: [0, 1.05, 0.12], s: [0.82, 0.82, 0.9] },
+  ]);
+}
+
+function glowMushroom(scale = 1, capColor) {
+  const cap = capColor || pick(['#62f5ff', '#ff7ae6', '#b78bff', '#9dff8a']);
+  const h = 1.3 * scale;
+  const glow = [{ g: G.hemi, c: cap, p: [0, h, 0], s: [1.0 * scale, 0.65 * scale, 1.0 * scale] }];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.4;
+    glow.push({ g: G.sphere, c: '#ffffff', p: [Math.cos(a) * 0.55 * scale, h + 0.42 * scale, Math.sin(a) * 0.55 * scale], s: 0.11 * scale });
+  }
+  return makeProp([{ g: G.cyl, c: '#e8dcff', p: [0, h / 2, 0], s: [0.22 * scale, h, 0.22 * scale] }], glow);
+}
+
+function darkTree() {
+  const h = rnd(3, 4.5);
+  const lit = [
+    { g: G.cyl, c: '#3b2a55', p: [0, h / 2, 0], s: [0.28, h, 0.28] },
+    { g: G.cone, c: '#1e4a63', p: [0, h * 0.55, 0], s: [1.7, 2.2, 1.7] },
+    { g: G.cone, c: '#245a73', p: [0, h * 0.78, 0], s: [1.35, 1.8, 1.35] },
+    { g: G.cone, c: '#2b6c86', p: [0, h, 0], s: [1.0, 1.5, 1.0] },
+  ];
+  const glow = [];
+  for (let i = 0; i < 5; i++) {
+    const a = rnd(0, Math.PI * 2);
+    glow.push({ g: G.sphere, c: pick(['#fff27a', '#9ffcff']), p: [Math.cos(a) * 1.1, h * rnd(0.5, 0.8), Math.sin(a) * 1.1], s: 0.1 });
+  }
+  return makeProp(lit, glow);
+}
+
+function crystals() {
+  const glow = [];
+  const c = pick(['#7ff3ff', '#d18bff', '#ff9ee8']);
+  for (let i = 0; i < 4; i++) {
+    glow.push({ g: G.octa, c, p: [rnd(-0.5, 0.5), 0.5, rnd(-0.5, 0.5)], r: [rnd(-0.3, 0.3), rnd(0, 3), rnd(-0.3, 0.3)], s: [0.25, rnd(0.6, 1.2), 0.25] });
+  }
+  return makeProp([{ g: G.hemi, c: '#3a3366', s: [0.8, 0.3, 0.8] }], glow);
+}
+
+function cloudPuff(color = '#ffffff', scale = 1) {
+  const parts = [];
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    parts.push({ g: G.sphere, c: color, p: [(i - (n - 1) / 2) * 0.55 * scale, (0.5 + Math.sin((i / (n - 1)) * Math.PI) * 0.35) * scale, rnd(-0.2, 0.2)], s: (0.5 + Math.sin((i / (n - 1)) * Math.PI) * 0.3) * scale });
+  }
+  return parts;
+}
+
+function tower(h = 4, small = false) {
+  const roof = pick(['#ff9ec7', '#8fc8ff', '#c7a4ff']);
+  const roofH = small ? 0.9 : 1.7;
+  const lit = [
+    { g: G.cyl, c: '#fff7fb', p: [0, h / 2, 0], s: [0.9, h, 0.9] },
+    { g: G.cyl, c: '#ffe9f3', p: [0, h + 0.1, 0], s: [1.05, 0.25, 1.05] },
+    { g: G.cone, c: roof, p: [0, h + 0.1 + roofH / 2, 0], s: [1.1, roofH, 1.1] },
+  ];
+  if (!small) {
+    lit.push({ g: G.cyl, c: '#cfa86b', p: [0, h + 2.1, 0], s: [0.03, 0.6, 0.03] });
+    lit.push({ g: G.box, c: '#ffd36e', p: [0.2, h + 2.25, 0], s: [0.4, 0.25, 0.03] });
+  } else {
+    lit.push({ g: G.sphere, c: '#ffd36e', p: [0, h + roofH + 0.15, 0], s: 0.13 });
+  }
+  for (let i = 0; i < 3; i++) {
+    lit.push({ g: G.box, c: '#6b7fd6', p: [Math.sin(i * 2.1) * 0.86, h * (0.35 + i * 0.2), Math.cos(i * 2.1) * 0.86], r: [0, i * 2.1, 0], s: [0.25, 0.4, 0.08] });
+  }
+  return makeProp(lit);
+}
+
+function rainbowDecor() {
+  const glow = RAINBOW.map((c, i) => ({ g: torusArc(3.2 - i * 0.22, 0.12), c, p: [0, 0, 0] }));
+  const lit = [...cloudPuff('#ffffff', 1.1).map((p) => ({ ...p, p: [p.p[0] - 2.7, p.p[1] - 0.6, p.p[2]] })), ...cloudPuff('#ffffff', 1.1).map((p) => ({ ...p, p: [p.p[0] + 2.7, p.p[1] - 0.6, p.p[2]] }))];
+  return makeProp(lit, glow);
+}
+
+function floatIsland() {
+  return makeProp([
+    { g: G.cone, c: '#c79a6b', p: [0, -0.9, 0], r: [Math.PI, 0, 0], s: [1.6, 1.8, 1.6] },
+    { g: G.cyl, c: '#9be3a0', p: [0, 0.05, 0], s: [1.65, 0.25, 1.65] },
+    { g: G.cyl, c: '#8a6a4a', p: [0.4, 0.6, 0], s: [0.09, 1.0, 0.09] },
+    { g: G.sphere, c: '#ffb6dc', p: [0.4, 1.3, 0], s: 0.5 },
+    { g: G.sphere, c: '#ffffff', p: [-0.6, 0.35, 0.3], s: 0.3 },
+  ]);
+}
+
+function starSparkle() {
+  return makeProp([], [{ g: G.octa, c: '#fff3a0', s: [0.3, 0.5, 0.15] }]);
+}
+
+// 装饰工厂：返回 { tpl, y, far } —— far 表示可以放远一点的大型背景
+export const DECOR = {
+  candy: [
+    { w: 3, make: () => lollipop(pick(PASTEL)) },
+    { w: 2, make: () => makeProp(candyCane(rnd(2.2, 3.2), pick(['#ff4f7b', '#4fb8ff', '#3fcf8e']))) },
+    { w: 2, make: cupcake, big: true },
+    { w: 2, make: gumdrop },
+    { w: 2, make: cottonTree },
+    { w: 1, make: donut },
+  ],
+  forest: [
+    { w: 4, make: () => glowMushroom(rnd(0.6, 1.3)) },
+    { w: 3, make: darkTree, big: true },
+    { w: 2, make: crystals },
+    { w: 1, make: () => glowMushroom(rnd(2.0, 2.8)), big: true },
+  ],
+  cloud: [
+    { w: 4, make: () => makeProp(cloudPuff('#ffffff', rnd(1, 1.8))) },
+    { w: 2, make: () => tower(rnd(3, 5)), big: true },
+    { w: 1, make: rainbowDecor, big: true },
+    { w: 2, make: floatIsland, y: [2.5, 6], big: true },
+    { w: 2, make: starSparkle, y: [1.5, 4] },
+  ],
+};
+
+// 预生成一批变体，运行时只做复用
+export function buildDecorLibrary() {
+  const lib = {};
+  for (const key of Object.keys(DECOR)) {
+    lib[key] = [];
+    for (const def of DECOR[key]) {
+      const variants = [];
+      for (let i = 0; i < 3; i++) variants.push(def.make());
+      lib[key].push({ ...def, variants });
+    }
+  }
+  return lib;
+}
+
+export function pickDecor(list) {
+  const total = list.reduce((s, d) => s + d.w, 0);
+  let r = Math.random() * total;
+  for (const d of list) {
+    if ((r -= d.w) <= 0) return d;
+  }
+  return list[0];
+}
+
+/* ---------------- 障碍物 ----------------
+ * low   : 矮障碍，需要跳过        碰撞体 y ∈ [0, 0.75]
+ * high  : 高横杆，需要下滑钻过    碰撞体 y ∈ [0.9, 2.4]
+ * block : 大障碍，需要换道        碰撞体 y ∈ [0, 2.4]
+ */
+export const OBSTACLE_BOX = {
+  low: { hw: 0.85, hd: 0.3, y0: 0, y1: 0.72 },
+  high: { hw: 0.95, hd: 0.25, y0: 0.9, y1: 2.4 },
+  block: { hw: 0.9, hd: 0.85, y0: 0, y1: 2.4 },
+};
+
+function candyObstacles() {
+  const low = () => {
+    const parts = [
+      { g: G.box, c: '#8a5236', p: [0, 0.33, 0], s: [1.8, 0.66, 0.45] },
+      { g: G.box, c: '#fff0f6', p: [0, 0.7, 0], s: [1.86, 0.14, 0.5] },
+    ];
+    for (let i = 0; i < 6; i++) parts.push({ g: G.box, c: pick(PASTEL), p: [-0.75 + i * 0.3, 0.79, rnd(-0.12, 0.12)], r: [0, rnd(0, 3), 0], s: [0.16, 0.05, 0.05] });
+    for (let i = 0; i < 3; i++) parts.push({ g: G.box, c: '#6d3f29', p: [-0.6 + i * 0.6, 0.33, 0.235], s: [0.05, 0.5, 0.02] });
+    return makeProp(parts);
+  };
+  const high = () => {
+    const parts = [
+      ...candyCane(2.4).map((p) => ({ ...p, p: [p.p[0] - 0.98, p.p[1], p.p[2]] })),
+      ...candyCane(2.4, '#ff4f7b').map((p) => ({ ...p, p: [-p.p[0] + 0.98, p.p[1], p.p[2]], r: [0, Math.PI, 0] })),
+    ];
+    for (let i = 0; i < 6; i++) parts.push({ g: G.box, c: i % 2 ? '#ffffff' : '#ff86b8', p: [-0.83 + i * 0.333, 1.2, 0], s: [0.333, 0.5, 0.3] });
+    parts.push({ g: G.torus, c: '#ff4f7b', p: [-0.22, 1.62, 0.05], r: [0, 0, 0.5], s: [0.2, 0.15, 0.4] });
+    parts.push({ g: G.torus, c: '#ff4f7b', p: [0.22, 1.62, 0.05], r: [0, 0, -0.5], s: [0.2, 0.15, 0.4] });
+    return makeProp(parts);
+  };
+  const block = () => {
+    const c = pick(['#8fd6ff', '#b48cff', '#7ee8b0', '#ffd66b']);
+    return makeProp([
+      { g: G.box, c, p: [0, 0.95, 0], s: [1.75, 1.9, 1.6] },
+      { g: G.box, c: '#ff4f7b', p: [0, 0.95, 0], s: [0.32, 1.94, 1.64] },
+      { g: G.box, c: '#ff4f7b', p: [0, 0.95, 0], s: [1.79, 1.94, 0.32] },
+      { g: G.torus, c: '#ff4f7b', p: [-0.3, 2.05, 0], r: [0, 0, 0.6], s: [0.32, 0.26, 0.5] },
+      { g: G.torus, c: '#ff4f7b', p: [0.3, 2.05, 0], r: [0, 0, -0.6], s: [0.32, 0.26, 0.5] },
+    ]);
+  };
+  return { low, high, block };
+}
+
+function forestObstacles() {
+  const low = () => {
+    const lit = [
+      { g: G.cyl, c: '#7a5642', p: [0, 0.38, 0], r: [0, 0, Math.PI / 2], s: [0.38, 1.85, 0.38] },
+      { g: G.cyl, c: '#d8b48c', p: [0.93, 0.38, 0], r: [0, 0, Math.PI / 2], s: [0.3, 0.02, 0.3] },
+      { g: G.cyl, c: '#d8b48c', p: [-0.93, 0.38, 0], r: [0, 0, Math.PI / 2], s: [0.3, 0.02, 0.3] },
+    ];
+    const glow = [
+      { g: G.hemi, c: '#62f5ff', p: [-0.4, 0.72, 0], s: [0.18, 0.12, 0.18] },
+      { g: G.hemi, c: '#ff7ae6', p: [0.3, 0.72, 0.05], s: [0.14, 0.1, 0.14] },
+    ];
+    return makeProp(lit, glow);
+  };
+  const high = () => {
+    const lit = [
+      { g: G.cyl, c: '#3b2a55', p: [-1.0, 1.2, 0], s: [0.14, 2.4, 0.14] },
+      { g: G.cyl, c: '#3b2a55', p: [1.0, 1.2, 0], s: [0.14, 2.4, 0.14] },
+      { g: G.cyl, c: '#4a3566', p: [0, 1.25, 0], r: [0, 0, Math.PI / 2], s: [0.2, 2.1, 0.2] },
+      { g: G.sphere, c: '#2b6c86', p: [-1.0, 2.45, 0], s: 0.35 },
+      { g: G.sphere, c: '#2b6c86', p: [1.0, 2.45, 0], s: 0.35 },
+    ];
+    const glow = [];
+    for (let i = 0; i < 7; i++) {
+      glow.push({ g: G.sphere, c: i % 2 ? '#9dff8a' : '#62f5ff', p: [-0.85 + i * 0.28, 1.02 + (i % 2) * 0.05, 0.05], s: [0.1, 0.13, 0.1] });
+    }
+    return makeProp(lit, glow);
+  };
+  const block = () => {
+    const cap = pick(['#ff6fa8', '#b78bff', '#ff8f5a']);
+    const glow = [{ g: G.hemi, c: cap, p: [0, 1.45, 0], s: [1.15, 0.95, 1.15] }];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      glow.push({ g: G.sphere, c: '#fff6ff', p: [Math.cos(a) * 0.7, 1.95, Math.sin(a) * 0.7], s: 0.14 });
+    }
+    glow.push({ g: G.sphere, c: '#fff6ff', p: [0, 2.38, 0], s: 0.16 });
+    return makeProp([{ g: G.cyl, c: '#efe4ff', p: [0, 0.75, 0], s: [0.5, 1.5, 0.5] }], glow);
+  };
+  return { low, high, block };
+}
+
+function cloudObstacles() {
+  const low = () => {
+    const parts = cloudPuff('#9aa6c8', 0.95).map((p) => ({ ...p, s: p.s * 0.85, p: [p.p[0], p.p[1] * 0.75, p.p[2]] }));
+    const glow = [{ g: G.octa, c: '#ffe066', p: [0.2, 0.25, 0.3], r: [0, 0, 0.4], s: [0.08, 0.22, 0.05] }];
+    return makeProp(parts, glow);
+  };
+  const high = () => {
+    const lit = [
+      ...cloudPuff('#ffffff', 0.5).map((p) => ({ ...p, p: [p.p[0] - 1.05, p.p[1] * 2.2, p.p[2]] })),
+      ...cloudPuff('#ffffff', 0.5).map((p) => ({ ...p, p: [p.p[0] + 1.05, p.p[1] * 2.2, p.p[2]] })),
+    ];
+    const glow = RAINBOW.slice(0, 5).map((c, i) => ({ g: G.box, c, p: [0, 1.4 - i * 0.1, 0], s: [2.0, 0.1, 0.25] }));
+    return makeProp(lit, glow);
+  };
+  const block = () => tower(1.75, true);
+  return { low, high, block };
+}
+
+export function buildObstacleLibrary() {
+  const sets = { candy: candyObstacles(), forest: forestObstacles(), cloud: cloudObstacles() };
+  const lib = {};
+  for (const k of Object.keys(sets)) {
+    lib[k] = {};
+    for (const type of ['low', 'high', 'block']) {
+      lib[k][type] = [sets[k][type](), sets[k][type](), sets[k][type]()];
+    }
+  }
+  return lib;
+}
+
+/* ---------------- 收集物 ---------------- */
+export function buildPickups() {
+  const fish = makeProp([], [
+    { g: G.sphere, c: '#ffc93c', p: [0, 0, 0], s: [0.34, 0.2, 0.09] },
+    { g: G.sphere, c: '#fff0a8', p: [0.02, -0.05, 0.02], s: [0.24, 0.1, 0.08] },
+    { g: G.cone, c: '#ff9d2e', p: [0.4, 0, 0], r: [0, 0, Math.PI / 2], s: [0.17, 0.2, 0.06] },
+    { g: G.sphere, c: '#3b2a55', p: [-0.2, 0.05, 0.07], s: 0.04 },
+    { g: G.sphere, c: '#3b2a55', p: [-0.2, 0.05, -0.07], s: 0.04 },
+  ]);
+  const yarn = makeProp([
+    { g: G.sphere, c: '#ff7fb6', s: 0.42 },
+    { g: G.torus, c: '#ffc2dc', r: [0.3, 0, 0], s: [0.42, 0.42, 0.25] },
+    { g: G.torus, c: '#ffc2dc', r: [1.2, 0.6, 0], s: [0.42, 0.42, 0.25] },
+    { g: G.torus, c: '#ffc2dc', r: [0, 1.3, 0.4], s: [0.42, 0.42, 0.25] },
+    { g: G.cyl, c: '#ff7fb6', p: [0.35, -0.4, 0], r: [0, 0, 0.8], s: [0.03, 0.5, 0.03] },
+  ]);
+  const heart = makeProp([], [
+    { g: G.sphere, c: '#ff4f7b', p: [-0.17, 0.08, 0], s: [0.23, 0.23, 0.16] },
+    { g: G.sphere, c: '#ff4f7b', p: [0.17, 0.08, 0], s: [0.23, 0.23, 0.16] },
+    { g: G.cone, c: '#ff4f7b', p: [0, -0.2, 0], r: [0, 0, Math.PI], s: [0.38, 0.42, 0.16] },
+    { g: G.sphere, c: '#ffd0de', p: [-0.22, 0.16, 0.12], s: 0.06 },
+  ]);
+  const bubbleStar = makeProp([], [{ g: G.octa, c: '#fff3a0', s: [0.2, 0.3, 0.12] }]);
+  return { fish, yarn, heart, bubbleStar };
+}
+
+// 主题切换处的彩虹传送门
+export function buildPortal() {
+  const glow = RAINBOW.map((c, i) => ({ g: torusArc(5.0 - i * 0.24, 0.13), c, p: [0, 0, 0] }));
+  const lit = [
+    ...cloudPuff('#ffffff', 1.4).map((p) => ({ ...p, p: [p.p[0] - 4.6, p.p[1] - 0.5, p.p[2]] })),
+    ...cloudPuff('#ffffff', 1.4).map((p) => ({ ...p, p: [p.p[0] + 4.6, p.p[1] - 0.5, p.p[2]] })),
+  ];
+  return makeProp(lit, glow);
+}

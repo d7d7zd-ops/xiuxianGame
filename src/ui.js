@@ -1,0 +1,133 @@
+// DOM 界面：只在数值变化时写 DOM，避免手机上的重排开销
+const $ = (id) => document.getElementById(id);
+
+const HEART_SVG =
+  '<svg viewBox="0 0 26 24"><path d="M13 22S2 15 2 8a5.5 5.5 0 0 1 11-1.5A5.5 5.5 0 0 1 24 8c0 7-11 14-11 14z" fill="#ff4f7b" stroke="#fff" stroke-width="2"/></svg>';
+
+const POWERS = {
+  bubble: { name: '梦境泡泡', c: '#6cc6ff' },
+  yarn: { name: '毛线磁铁', c: '#ff7fb6' },
+  shadow: { name: '影遁中', c: '#8f5bff' },
+};
+
+export class UI {
+  constructor() {
+    this.el = {
+      hud: $('hud'), hearts: $('hearts'), score: $('score'), dist: $('dist'), fish: $('fish'),
+      powers: $('powers'), skill: $('btnSkill'), hint: $('hint'), banner: $('banner'), pops: $('pops'),
+      menu: $('menu'), help: $('help'), pause: $('pause'), over: $('over'), flash: $('flash'),
+      vignette: $('vignette'), best: $('best'), sound: $('btnSound'), pauseSound: $('btnPauseSound'),
+      loading: $('loading'),
+    };
+    this.cache = {};
+    this.chips = {};
+    for (const [k, v] of Object.entries(POWERS)) {
+      const d = document.createElement('div');
+      d.className = 'chip hidden';
+      d.innerHTML = `<span>${v.name}</span><i></i>`;
+      d.style.setProperty('--c', v.c);
+      this.el.powers.appendChild(d);
+      this.chips[k] = d;
+    }
+    this.bannerTimer = 0;
+    this.hintKey = '';
+  }
+
+  set(key, val, fn) {
+    if (this.cache[key] === val) return;
+    this.cache[key] = val;
+    fn(val);
+  }
+
+  show(name, on = true) {
+    this.el[name].classList.toggle('hidden', !on);
+  }
+
+  hearts(n, max) {
+    this.set('hearts', n + '/' + max, () => {
+      const prev = this.el.hearts.children.length;
+      if (prev !== max) this.el.hearts.innerHTML = HEART_SVG.repeat(max);
+      [...this.el.hearts.children].forEach((h, i) => {
+        const lost = i >= n;
+        if (!lost && h.classList.contains('lost')) {
+          h.classList.remove('pop');
+          void h.getBoundingClientRect();
+          h.classList.add('pop');
+        }
+        h.classList.toggle('lost', lost);
+      });
+    });
+  }
+
+  stats(score, dist, fish) {
+    this.set('score', score, (v) => (this.el.score.textContent = v));
+    this.set('dist', dist, (v) => (this.el.dist.textContent = v + ' 米'));
+    this.set('fish', fish, (v) => (this.el.fish.textContent = v));
+  }
+
+  energy(e, active) {
+    const v = Math.round(e);
+    this.set('energy', v, (x) => this.el.skill.style.setProperty('--e', x));
+    this.set('ready', e >= 100 && !active, (x) => this.el.skill.classList.toggle('ready', x));
+    this.set('active', active, (x) => this.el.skill.classList.toggle('active', x));
+  }
+
+  power(key, frac) {
+    const chip = this.chips[key];
+    const on = frac > 0;
+    this.set('pw' + key, on, (x) => chip.classList.toggle('hidden', !x));
+    if (on) this.set('pwv' + key, Math.round(frac * 50), () => chip.style.setProperty('--p', frac * 100 + '%'));
+  }
+
+  hint(key, text, sub = '') {
+    if (this.hintKey === key) return;
+    this.hintKey = key;
+    if (!key) {
+      this.el.hint.classList.remove('show');
+      return;
+    }
+    this.el.hint.innerHTML = `<span class="arrow ${key}"></span>${text}${sub ? `<small>${sub}</small>` : ''}`;
+    this.el.hint.classList.add('show');
+  }
+
+  banner(theme) {
+    const b = this.el.banner;
+    b.querySelector('b').textContent = theme.name;
+    b.querySelector('span').textContent = theme.sub;
+    b.classList.add('show');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => b.classList.remove('show'), 2600);
+  }
+
+  pop(text, cls = '') {
+    const d = document.createElement('div');
+    d.className = 'pop ' + cls;
+    d.textContent = text;
+    d.style.left = 40 + Math.random() * 20 + '%';
+    this.el.pops.appendChild(d);
+    setTimeout(() => d.remove(), 1150);
+  }
+
+  flash(color = '#fff', strength = 0.8) {
+    const f = this.el.flash;
+    f.style.transition = 'none';
+    f.style.background = color;
+    f.style.opacity = strength;
+    void f.offsetWidth;
+    f.style.transition = 'opacity .6s';
+    f.style.opacity = 0;
+  }
+
+  vignette(mode) {
+    this.set('vig', mode, (m) => {
+      this.el.vignette.className = m || '';
+    });
+  }
+
+  soundIcon(muted) {
+    this.el.sound.innerHTML = muted
+      ? '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l5 6M21 9l-5 6" stroke="#3b2a55" stroke-width="2" stroke-linecap="round"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#3b2a55" stroke-width="2" stroke-linecap="round"/></svg>';
+    this.el.pauseSound.textContent = '声音：' + (muted ? '关' : '开');
+  }
+}

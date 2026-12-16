@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>梦游小黑猫</title>
+  <meta name="claude:search" content="梦游小黑猫是一款手机竖屏 3D 跑酷小游戏，玩家用滑动手势控制一只戴红项圈的黑色小猫在糖果王国、月光蘑菇林、云端天空城三个童话场景里奔跑。上滑跳跃、下滑钻过、左右滑换道，双击屏幕发动影遁穿越障碍，还能乘梦境泡泡在空中漂浮、用毛线球吸小鱼干。类似无尽跑酷游戏，画面是粉彩卡通风格。" />
+  <meta name="theme-color" content="#ff9fd8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="c"></canvas>
+    <div id="flash"></div>
+    <div id="vignette"></div>
+
+    <!-- 游戏内 HUD -->
+    <div id="hud" class="hidden">
+      <div class="top">
+        <div class="hearts" id="hearts"></div>
+        <div class="score">
+          <b id="score">0</b>
+          <span id="dist">0 米</span>
+        </div>
+        <div class="right">
+          <div class="fishc">
+            <svg viewBox="0 0 40 24" aria-hidden="true"><path d="M3 12c5-9 18-10 25-2l9-7v18l-9-7c-7 8-20 7-25-2z" fill="#ffc93c" stroke="#b9771b" stroke-width="2" stroke-linejoin="round"/><circle cx="10" cy="10" r="2" fill="#3b2a55"/></svg>
+            <b id="fish">0</b>
+          </div>
+          <button data-ui id="btnPause" class="iconbtn" aria-label="暂停">
+            <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="powers"></div>
+      <button data-ui id="btnSkill" aria-label="影遁">
+        <span class="ring"></span>
+        <svg class="ico" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M14 52c0-14 4-24 10-28l-3-12 9 8h4l9-8-3 12c6 4 10 14 10 28z" fill="#1d1a24"/>
+          <circle cx="26" cy="33" r="3.2" fill="#d8f564"/><circle cx="38" cy="33" r="3.2" fill="#d8f564"/>
+        </svg>
+        <span class="lbl">影遁</span>
+      </button>
+    </div>
+
+    <div id="hint"></div>
+    <div id="banner"><small>进入梦境</small><b></b><span></span></div>
+    <div id="pops"></div>
+
+    <!-- 主菜单 -->
+    <section id="menu" class="overlay">
+      <header class="title">
+        <h1>梦游小黑猫</h1>
+        <p>Dream Kitty Run</p>
+      </header>
+      <div class="menu-bottom">
+        <button data-ui id="btnStart" class="big">开始奔跑</button>
+        <ul class="gestures">
+          <li><i class="g-up"></i>上滑 跳跃</li>
+          <li><i class="g-down"></i>下滑 钻过</li>
+          <li><i class="g-side"></i>左右滑 换道</li>
+          <li><i class="g-tap"></i>双击 影遁</li>
+        </ul>
+        <div class="menu-row">
+          <span class="best">最高分 <b id="best">0</b></span>
+          <button data-ui id="btnHelp" class="ghost">玩法说明</button>
+        </div>
+      </div>
+      <button data-ui id="btnSound" class="iconbtn sound" aria-label="声音"></button>
+    </section>
+
+    <!-- 玩法说明 -->
+    <section id="help" class="overlay dim hidden">
+      <div class="card" data-scroll>
+        <h2>梦境指南</h2>
+        <ul class="feat">
+          <li><b class="c-shadow">影遁</b>吃小鱼干攒满能量后，双击屏幕或点右下角按钮，小黑猫化身影子 4 秒，可以直接穿过障碍，穿越一次额外加分。</li>
+          <li><b class="c-bubble">梦境泡泡</b>钻进泡泡飘到空中，沿着天上的小鱼干航线收集，地上的障碍全都碰不到。</li>
+          <li><b class="c-yarn">魔法毛线球</b>9 秒内附近的小鱼干会自己飞过来。</li>
+          <li><b class="c-portal">彩虹传送门</b>每跑 500 米穿过一道彩虹门，进入下一个童话场景：糖果王国 → 月光蘑菇林 → 云端天空城。</li>
+          <li><b class="c-heart">九命猫</b>小猫有 3 颗心，撞到障碍只会掉一颗心；路上还能捡到爱心。倒下后可以用 30 条小鱼干续命一次。</li>
+          <li><b class="c-side">侧面轻碰</b>换道时擦到大障碍的侧面不会受伤，小猫会自动弹回原跑道。</li>
+        </ul>
+        <button data-ui id="btnHelpClose" class="big">知道啦</button>
+      </div>
+    </section>
+
+    <!-- 暂停 -->
+    <section id="pause" class="overlay dim hidden">
+      <div class="card">
+        <h2>休息一下</h2>
+        <button data-ui id="btnResume" class="big">继续</button>
+        <div class="row">
+          <button data-ui id="btnPauseSound" class="ghost">声音：开</button>
+          <button data-ui id="btnQuit" class="ghost">回到主页</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 结算 -->
+    <section id="over" class="overlay dim hidden">
+      <div class="card">
+        <h2 id="overTitle">小猫睡着啦</h2>
+        <div class="newbest hidden" id="newBest">新纪录！</div>
+        <div class="stats">
+          <div><span>得分</span><b id="oScore">0</b></div>
+          <div><span>距离</span><b id="oDist">0</b></div>
+          <div><span>小鱼干</span><b id="oFish">0</b></div>
+        </div>
+        <p class="bestline">最高分 <b id="oBest">0</b></p>
+        <button data-ui id="btnRevive" class="big alt">用 30 条小鱼干续命</button>
+        <button data-ui id="btnRetry" class="big">再跑一次</button>
+        <button data-ui id="btnHome" class="ghost">回到主页</button>
+      </div>
+    </section>
+
+    <div id="loading">小猫正在伸懒腰…</div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

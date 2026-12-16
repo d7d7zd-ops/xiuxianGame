@@ -1,0 +1,162 @@
+// 全部音效与音乐盒背景音乐都由 WebAudio 实时合成，无需音频文件
+const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+
+export class Sound {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    try {
+      this.muted = localStorage.getItem('dk_muted') === '1';
+    } catch (e) { /* 无痕模式可能不可用 */ }
+    this.music = { on: false, step: 0, next: 0, theme: null };
+  }
+
+  // 必须在用户点击中调用（iOS 限制）
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.7;
+      this.master.connect(this.ctx.destination);
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = 0.32;
+      this.musicBus.connect(this.master);
+      this.timer = setInterval(() => this.schedule(), 40);
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+  resume() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  setMuted(m) {
+    this.muted = m;
+    try {
+      localStorage.setItem('dk_muted', m ? '1' : '0');
+    } catch (e) { /* ignore */ }
+    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.05);
+  }
+
+  tone(freq, dur = 0.15, { type = 'sine', vol = 0.3, slide = 0, delay = 0, bus } = {}) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(bus || this.master);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  noise(dur = 0.2, vol = 0.2, freq = 1200) {
+    if (!this.ctx || this.muted) return;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    src.start();
+  }
+
+  midi(n) {
+    return 440 * Math.pow(2, (n - 69) / 12);
+  }
+
+  fish(combo) {
+    const n = 84 + PENTA[Math.min(combo, PENTA.length - 1) % PENTA.length];
+    this.tone(this.midi(n), 0.12, { type: 'triangle', vol: 0.18 });
+    this.tone(this.midi(n + 12), 0.08, { type: 'sine', vol: 0.06, delay: 0.02 });
+  }
+  jump() { this.tone(420, 0.18, { type: 'sine', vol: 0.18, slide: 2.2 }); }
+  slide() { this.noise(0.22, 0.25, 900); }
+  lane() { this.tone(660, 0.07, { type: 'sine', vol: 0.07, slide: 1.3 }); }
+  bump() { this.tone(200, 0.12, { type: 'triangle', vol: 0.2, slide: 0.7 }); }
+  hit() {
+    this.tone(180, 0.35, { type: 'square', vol: 0.12, slide: 0.4 });
+    this.noise(0.25, 0.35, 400);
+    // 委屈的"喵~"
+    this.tone(820, 0.32, { type: 'sine', vol: 0.12, slide: 0.65, delay: 0.12 });
+  }
+  meow() {
+    this.tone(700, 0.12, { type: 'sine', vol: 0.12, slide: 1.25 });
+    this.tone(880, 0.3, { type: 'sine', vol: 0.12, slide: 0.7, delay: 0.1 });
+  }
+  power() {
+    [0, 4, 7, 12, 16].forEach((s, i) => this.tone(this.midi(76 + s), 0.25, { type: 'triangle', vol: 0.14, delay: i * 0.06 }));
+  }
+  shadow() {
+    this.tone(220, 0.6, { type: 'sawtooth', vol: 0.06, slide: 3 });
+    [0, 3, 7, 10].forEach((s, i) => this.tone(this.midi(64 + s), 0.4, { type: 'sine', vol: 0.12, delay: i * 0.05 }));
+  }
+  portal() {
+    [0, 7, 12, 16, 19, 24].forEach((s, i) => this.tone(this.midi(72 + s), 0.5, { type: 'sine', vol: 0.12, delay: i * 0.07 }));
+  }
+  heart() {
+    this.tone(this.midi(79), 0.15, { type: 'triangle', vol: 0.15 });
+    this.tone(this.midi(84), 0.3, { type: 'triangle', vol: 0.15, delay: 0.1 });
+  }
+  gameOver() {
+    [12, 7, 4, 0].forEach((s, i) => this.tone(this.midi(67 + s), 0.4, { type: 'triangle', vol: 0.14, delay: i * 0.16 }));
+  }
+  click() { this.tone(880, 0.06, { type: 'sine', vol: 0.1 }); }
+
+  /* ---------- 音乐盒背景音乐 ---------- */
+  startMusic(theme) {
+    this.music.theme = theme;
+    if (!this.music.on && this.ctx) {
+      this.music.on = true;
+      this.music.next = this.ctx.currentTime + 0.1;
+      this.music.step = 0;
+    }
+  }
+  setTheme(theme) { this.music.theme = theme; }
+  stopMusic() { this.music.on = false; }
+
+  schedule() {
+    if (!this.ctx || !this.music.on || this.muted || !this.music.theme) return;
+    const th = this.music.theme;
+    const stepDur = 60 / 112 / 2; // 八分音符
+    while (this.music.next < this.ctx.currentTime + 0.15) {
+      const st = this.music.step;
+      const delay = Math.max(0, this.music.next - this.ctx.currentTime);
+      const bar = Math.floor(st / 8) % 4;
+      const chords = [0, 5, 3, 4]; // I - vi - IV - V（在音阶里的级数）
+      const sc = th.scale;
+      const deg = chords[bar];
+      // 低音
+      if (st % 4 === 0) {
+        this.tone(this.midi(th.root - 24 + sc[deg % sc.length]), 0.6, { type: 'triangle', vol: 0.16, delay, bus: this.musicBus });
+      }
+      // 音乐盒旋律：琶音 + 偶尔的变奏
+      const pattern = [0, 2, 4, 2, 5, 4, 2, 1];
+      let idx = deg + pattern[st % 8];
+      if ((st * 7) % 13 === 0) idx += 1;
+      const note = th.root + (sc[idx % sc.length] + 12 * Math.floor(idx / sc.length));
+      this.tone(this.midi(note), 0.5, { type: 'sine', vol: 0.1, delay, bus: this.musicBus });
+      this.tone(this.midi(note + 12), 0.25, { type: 'triangle', vol: 0.025, delay, bus: this.musicBus });
+      this.music.next += stepDur;
+      this.music.step++;
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "dream-kitty-run",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "梦游小黑猫 —— 基于 three.js 的手机端童话跑酷 Demo",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0"
+  }
+}
