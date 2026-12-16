@@ -60,6 +60,9 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      // 在输入框里打字时不要触发快捷键
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
       const k = e.key.toLowerCase();
       const map = {
         arrowleft: 'left', a: 'left',

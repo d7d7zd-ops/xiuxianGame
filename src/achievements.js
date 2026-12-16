@@ -46,7 +46,7 @@ function save(key, v) {
 export function newRun() {
   return {
     over: false, dist: 0, fish: 0, score: 0, jumps: 0, slides: 0, doubleJumps: 0,
-    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, boxBlocks: 0, bumps: 0, revived: false,
+    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
     combo: 0, maxCombo: 0, cleanFrom: 0, cleanBest: 0, themes: new Set([0]),
   };
 }

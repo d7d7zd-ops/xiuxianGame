@@ -27,7 +27,7 @@ export class UI {
       vignette: $('vignette'), best: $('best'), music: $('btnMusic'), sfx: $('btnSfx'),
       pauseMusic: $('btnPauseMusic'), pauseSfx: $('btnPauseSfx'),
       loading: $('loading'), achToast: $('achToast'), achGrid: $('achGrid'), achSummary: $('achSummary'),
-      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'), shop: $('shop'),
+      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'), shop: $('shop'), dailyPanel: $('dailyPanel'), boardPanel: $('boardPanel'),
     };
     this.cache = {};
     this.chips = {};
@@ -181,7 +181,7 @@ export class UI {
       return;
     }
     this.achBusy = true;
-    el.innerHTML = `${badge(a)}<div><small>成就解锁</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`;
+    el.innerHTML = `${badge(a)}<div><small>${esc(a.label || '成就解锁')}</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`;
     el.classList.remove('show');
     void el.offsetWidth;
     el.classList.add('show');
@@ -271,6 +271,54 @@ export class UI {
     $('menuWallet').textContent = n;
   }
 }
+
+const CHEST_SVG = '<svg viewBox="0 0 48 44" aria-hidden="true"><rect x="4" y="18" width="40" height="22" rx="4" fill="#c97a3a"/><path d="M4 20q0-14 20-14t20 14z" fill="#e0954d"/><rect x="4" y="18" width="40" height="5" fill="#ffcf3a"/><rect x="20" y="16" width="8" height="12" rx="2" fill="#ffcf3a"/><circle cx="24" cy="23" r="2" fill="#b9771b"/></svg>';
+const CHEST_OPEN_SVG = '<svg viewBox="0 0 48 44" aria-hidden="true"><rect x="4" y="20" width="40" height="20" rx="4" fill="#c97a3a"/><path d="M6 16l4-12h28l4 12z" fill="#e0954d"/><ellipse cx="24" cy="20" rx="18" ry="4" fill="#ffe27a"/><circle cx="16" cy="18" r="3" fill="#ffc93c"/><circle cx="30" cy="17" r="3" fill="#ffc93c"/><rect x="4" y="20" width="40" height="5" fill="#ffcf3a"/></svg>';
+const TIER = ['简单', '普通', '困难'];
+
+UI.prototype.renderDaily = function (quests, opts) {
+  $('dailySub').textContent = `${opts.refresh}后刷新` + (opts.streak > 0 ? ` · 已连续完成 ${opts.streak} 天` : '');
+  $('dailyList').innerHTML = quests
+    .map((q) => {
+      const btn = q.claimed
+        ? '<button data-ui class="claim got" disabled>已领取</button>'
+        : q.done
+          ? `<button data-ui class="claim ready" data-claim="${q.i}">领取</button>`
+          : '<button data-ui class="claim" disabled>进行中</button>';
+      return `<li><span class="lv t${q.tier}">${TIER[q.tier]}</span><div class="q"><b>${esc(q.text)}</b><small>${FISH_SVG}+${q.reward}</small><span class="bar"><i style="--p:${(q.value / q.target) * 100}%"></i></span><span class="num">${q.value} / ${q.target}</span></div>${btn}</li>`;
+    })
+    .join('');
+  const c = $('dailyChest');
+  const all = quests.every((q) => q.claimed);
+  if (opts.chestOpened) c.innerHTML = `${CHEST_OPEN_SVG}<div><b>今日宝箱已打开</b>明天再来领新的任务吧</div>`;
+  else if (all) c.innerHTML = `${CHEST_SVG}<div><b>宝箱可以打开啦！</b>三个任务全部完成</div><button data-ui class="claim ready" data-chest="1">+${opts.chestReward}</button>`;
+  else c.innerHTML = `${CHEST_SVG}<div><b>每日宝箱 +${opts.chestReward}</b>领完三个任务的奖励就能打开</div>`;
+};
+
+UI.prototype.dailyDot = function (on) {
+  $('dailyDot').classList.toggle('hidden', !on);
+};
+
+// 排行榜列表。entries: [{nick, score, dist, skin, at, me}]
+UI.prototype.renderBoard = function (entries, skinOf, emptyText) {
+  const el = $('boardList');
+  if (!entries || !entries.length) {
+    el.innerHTML = `<li class="empty">${esc(emptyText)}</li>`;
+    return;
+  }
+  el.innerHTML = entries
+    .map((r, i) => {
+      const d = r.at ? new Date(r.at) : null;
+      const when = d ? `${d.getMonth() + 1}月${d.getDate()}日` : '';
+      const dist = Number(r.dist) || 0;
+      return `<li class="${r.me ? 'me' : ''}"><span class="rk">${i + 1}</span>${skinFace(skinOf(r.skin))}<span class="who"><b>${esc(r.nick || '小猫')}</b><small>${dist} 米 · ${when}</small></span><span class="sc">${Number(r.score) || 0}</span></li>`;
+    })
+    .join('');
+};
+
+UI.prototype.boardNote = function (t) {
+  $('boardNote').textContent = t;
+};
 
 const FISH_SVG = '<svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/></svg>';
 

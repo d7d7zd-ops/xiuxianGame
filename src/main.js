@@ -10,6 +10,8 @@ import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Achievements, ACHIEVEMENTS, newRun } from './achievements.js';
 import { SKINS, Shop } from './skins.js';
+import { LocalBoard, OnlineBoard, cleanNick } from './leaderboard.js';
+import { Daily, untilMidnight, CHEST_REWARD } from './daily.js';
 
 /* ---------------- 可调参数（难度偏低） ---------------- */
 const CFG = {
@@ -117,6 +119,9 @@ scene.add(sun);
 const world = new World(scene);
 const cat = new Cat();
 const shop = new Shop();
+const board = new LocalBoard();
+const online = new OnlineBoard();
+const daily = new Daily();
 cat.applySkin(shop.current);
 scene.add(cat.root, cat.shadow);
 const sparks = new Particles(260, true);
@@ -226,7 +231,7 @@ const G = {
 const params = new URLSearchParams(location.search);
 const DEBUG_START = Math.max(0, Number(params.get('start')) || 0);
 if (params.has('debug')) {
-  window.__dk = { G, CFG, renderer, shop, cat, get ach() { return ach; } };
+  window.__dk = { G, CFG, renderer, shop, cat, daily, board, online, get ach() { return ach; } };
   window.__ents = () => world.entities;
   window.__world = world;
   window.__giant = () => startGiant();
@@ -244,6 +249,23 @@ const ach = new Achievements((a) => {
   ui.achievement(a);
   sound.achieve();
 });
+
+// 跑步途中完成每日任务时弹一下提示
+const dailyNotified = new Set();
+function markDailyNotified() {
+  for (const q of daily.list()) if (q.done) dailyNotified.add(daily.data.date + q.i);
+}
+function checkDailyLive() {
+  if (daily.ensureToday()) dailyNotified.clear();
+  for (const q of daily.list(daily.live(G.run))) {
+    const key = daily.data.date + q.i;
+    if (q.done && !q.claimed && !dailyNotified.has(key)) {
+      dailyNotified.add(key);
+      ui.achievement({ label: '每日任务完成', name: q.text, desc: `回到主页领取 ${q.reward} 条小鱼干`, glyph: '任', c: '#e8508f' });
+      sound.achieve();
+    }
+  }
+}
 
 function achExtra() {
   return { skins: shop.owned.size };
@@ -278,6 +300,7 @@ function resetRun() {
   G.run.cleanFrom = G.runDist;
   G.run.themes = new Set([G.themeIdx]);
   ach.startRun();
+  markDailyNotified();
   world.reset(G.runDist);
   sparks.clear();
   puffs.clear();
@@ -395,6 +418,7 @@ function collectMilk(e) {
     return;
   }
   G.milk++;
+  G.run.milk++;
   if (G.milk >= CFG.milkNeed) startGiant();
   else if (G.milk === 1 && !G.seenPowers.milk) {
     G.seenPowers.milk = true;
@@ -428,6 +452,7 @@ function endGiant() {
 // 把障碍撞飞（猫薄荷冲刺和大猫变身共用）
 function smashObstacle(e, z, power, bonus, text) {
   e.hitDone = true;
+  G.run.smashTotal++;
   const dir = e.x === G.x ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(e.x - G.x);
   e.fly = { vx: dir * (5 + Math.random() * 4) * power, vy: (9 + Math.random() * 4) * power, spin: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 6) };
   G.bonus += bonus;
@@ -462,6 +487,7 @@ function collectPower(e) {
   }
   ui.pop(info.pop, info.cls);
   ach.addPower(e.type);
+  G.run.powers++;
   if (e.type === 'heart') {
     G.hearts = Math.min(G.maxHearts, G.hearts + 1);
     sound.heart();
@@ -561,6 +587,19 @@ function showOver() {
   ach.endRun(G.run);
   ach.check(G.run, achExtra());
   ui.runAchievements(ach.thisRun);
+  daily.commit(G.run);
+  ui.dailyDot(daily.claimable);
+  // 排行榜
+  const entry = { nick: board.nick, score: s, dist: Math.floor(G.run.dist), fish: G.run.fish, skin: shop.equipped, at: Date.now() };
+  const rank = board.record(G.run, entry);
+  const rankEl = document.getElementById('oRank');
+  rankEl.textContent = rank ? `本机榜第 ${rank} 名` : '';
+  const runRef = G.run;
+  online.submit(entry).then((r) => {
+    if (G.run !== runRef || G.state !== 'over') return;
+    const tail = r === 'saved' ? ' · 在线榜已更新' : r === 'kept' && online.my ? ` · 在线最好 ${online.my.score}` : '';
+    rankEl.textContent = (rank ? `本机榜第 ${rank} 名` : '') + tail;
+  });
   ui.show('hud', false);
   ui.show('over', true);
 }
@@ -614,6 +653,8 @@ function goHome() {
   document.getElementById('best').textContent = G.best;
   ui.achCount(ach.count, ACHIEVEMENTS.length);
   ui.wallet(shop.wallet);
+  daily.ensureToday();
+  ui.dailyDot(daily.claimable);
 }
 
 function pauseGame() {
@@ -711,6 +752,109 @@ bind('btnSkinAction', () => {
 });
 ui.wallet(shop.wallet);
 ui.achCount(ach.count, ACHIEVEMENTS.length);
+
+/* ---------------- 每日任务 ---------------- */
+function renderDaily() {
+  daily.ensureToday();
+  ui.renderDaily(daily.list(), { refresh: untilMidnight(), streak: daily.streak, chestOpened: daily.data.chest, chestReward: CHEST_REWARD });
+  ui.dailyDot(daily.claimable);
+}
+bind('btnDaily', () => {
+  sound.unlock();
+  sound.click();
+  renderDaily();
+  ui.show('dailyPanel', true);
+});
+bind('btnDailyClose', () => {
+  sound.click();
+  ui.show('dailyPanel', false);
+  ui.wallet(shop.wallet);
+});
+document.getElementById('dailyPanel').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-claim],[data-chest]');
+  if (!b) return;
+  const fish = b.dataset.chest ? daily.openChest() : daily.claim(Number(b.dataset.claim));
+  if (!fish) return;
+  shop.deposit(fish);
+  sound.power();
+  ui.pop(`+${fish} 条小鱼干`, 'gold');
+  if (b.dataset.chest) ui.flash('#ffe27a', 0.5);
+  renderDaily();
+  ui.wallet(shop.wallet);
+});
+ui.dailyDot(daily.claimable);
+markDailyNotified();
+
+/* ---------------- 排行榜 ---------------- */
+let boardTab = 'local';
+const skinOf = (id) => shop.get(id);
+function renderBoardPanel() {
+  document.getElementById('tabLocal').classList.toggle('on', boardTab === 'local');
+  document.getElementById('tabOnline').classList.toggle('on', boardTab === 'online');
+  document.getElementById('tabLocal').setAttribute('aria-selected', boardTab === 'local');
+  document.getElementById('tabOnline').setAttribute('aria-selected', boardTab === 'online');
+  if (boardTab === 'local') {
+    ui.boardNote('这台设备上最好的 10 局');
+    ui.renderBoard(board.list.map((r) => ({ ...r, nick: board.nick })), skinOf, '还没有记录，快去跑一局吧');
+    return;
+  }
+  ui.boardNote('正在连接在线排行榜…');
+  ui.renderBoard([], skinOf, '加载中…');
+  online.top(30).then((list) => {
+    if (boardTab !== 'online') return;
+    if (!list) {
+      ui.boardNote('在线排行榜只在 claude.ai 上分享出去的网页版里可用（需要登录）。');
+      ui.renderBoard([], skinOf, '暂时连不上在线排行榜');
+      return;
+    }
+    const mine = online.uid;
+    ui.renderBoard(list.map((r) => ({ ...r, me: r.uid === mine })), skinOf, '还没有人上榜，跑一局就能成为第一名！');
+    let note = online.my ? `你的在线最好成绩：${online.my.score}` : '跑完一局后会自动上传你的最好成绩';
+    if (online.readonly) note = '你现在只有查看权限：请让分享的人把你设为"参与者"，才能上榜。';
+    ui.boardNote(note);
+  }).catch(() => {
+    if (boardTab !== 'online') return;
+    ui.boardNote('在线排行榜加载失败，稍后再试');
+    ui.renderBoard([], skinOf, '暂时连不上在线排行榜');
+  });
+}
+bind('btnBoard', () => {
+  sound.unlock();
+  sound.click();
+  document.getElementById('nickInput').value = board.nick;
+  renderBoardPanel();
+  ui.show('boardPanel', true);
+});
+bind('btnBoardClose', () => {
+  sound.click();
+  ui.show('boardPanel', false);
+});
+bind('tabLocal', () => {
+  boardTab = 'local';
+  renderBoardPanel();
+});
+bind('tabOnline', () => {
+  boardTab = 'online';
+  renderBoardPanel();
+});
+function saveNick() {
+  const input = document.getElementById('nickInput');
+  const n = cleanNick(input.value);
+  if (!n || !board.setNick(n)) {
+    input.value = board.nick;
+    return;
+  }
+  input.value = board.nick;
+  input.blur();
+  sound.click();
+  ui.pop('昵称已保存', 'pink');
+  online.rename(board.nick).then(() => boardTab === 'online' && renderBoardPanel());
+  if (boardTab === 'local') renderBoardPanel();
+}
+bind('btnNick', saveNick);
+document.getElementById('nickInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') saveNick();
+});
 
 bind('btnAch', () => {
   sound.unlock();
@@ -911,6 +1055,7 @@ function updateRun(dt) {
   if (ti !== G.themeIdx) {
     G.themeIdx = ti;
     G.run.themes.add(ti);
+    G.run.portals++;
     ui.banner(THEMES[ti]);
     ui.flash('#ffffff', 0.85);
     sound.portal();
@@ -1158,6 +1303,7 @@ function frame(now) {
       achTimer = 0.5;
       syncRunStats();
       ach.check(G.run, achExtra());
+      checkDailyLive();
     }
     // 技能就绪提示（仅第一次）
     if (!G.skillHinted && G.energy >= 100 && G.shadowT <= 0 && !G.tutorial) {
