@@ -406,3 +406,65 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   .title h1, #btnStart, #btnSkill.ready, .newbest { animation: none; }
 }
+
+/* ---------- 皮肤商店 ---------- */
+.c-skin { background: #a46bff; }
+.shop-btn {
+  pointer-events: auto; min-height: 48px; padding: 0 8px 0 20px; border-radius: 999px;
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(255, 255, 255, .85); font-family: var(--font-title); font-size: 19px; color: var(--ink);
+  box-shadow: 0 4px 0 rgba(59, 42, 85, .2);
+}
+.shop-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(59, 42, 85, .2); }
+.wallet-mini, .wallet {
+  display: flex; align-items: center; gap: 4px; padding: 4px 12px 4px 8px; border-radius: 999px;
+  background: #3b2a55; color: #fff;
+}
+.wallet-mini svg, .wallet svg { width: 30px; height: 18px; }
+.wallet-mini b, .wallet b { font-family: var(--font-num); font-weight: 600; font-size: 17px; }
+
+#shop { justify-content: space-between; padding-left: 0; padding-right: 0; }
+.shop-top {
+  width: 100%; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 10px;
+  padding: 0 calc(var(--sar) + 14px) 0 calc(var(--sal) + 14px);
+}
+.shop-top h2 {
+  margin: 0; text-align: center; color: #fff; font-family: var(--font-title); font-weight: 400; font-size: 28px;
+  text-shadow: 0 3px 0 var(--pink-deep), 0 5px 0 rgba(59, 42, 85, .3);
+}
+.shop-panel {
+  width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 16px 0 4px; border-radius: 28px 28px 0 0;
+  background: rgba(255, 247, 239, .94);
+  box-shadow: 0 -6px 24px rgba(43, 24, 74, .18);
+  margin-bottom: calc(-1 * (var(--sab) + 16px)); padding-bottom: calc(var(--sab) + 18px);
+}
+.shop-info { text-align: center; padding: 0 20px; min-height: 52px; }
+.shop-info b { display: block; font-family: var(--font-title); font-weight: 400; font-size: 24px; color: var(--pink-deep); }
+.shop-info span { display: block; font-size: 13px; line-height: 1.45; opacity: .8; }
+.skin-list {
+  width: 100%; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory;
+  padding: 6px 20px 10px; scrollbar-width: none; touch-action: pan-x;
+}
+.skin-list::-webkit-scrollbar { display: none; }
+.skin-card {
+  pointer-events: auto; flex: none; width: 96px; scroll-snap-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 6px 8px; border-radius: 20px; background: #fff;
+  box-shadow: 0 3px 0 rgba(59, 42, 85, .12); position: relative;
+}
+.skin-card svg { width: 64px; height: 60px; }
+.skin-card .nm { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.skin-card .tag { font-size: 12px; display: flex; align-items: center; gap: 2px; color: #8a7a9e; }
+.skin-card .tag svg { width: 20px; height: 12px; }
+.skin-card .tag.own { color: #4f9d4a; font-weight: 700; }
+.skin-card .tag.use { color: var(--pink-deep); font-weight: 700; }
+.skin-card.sel { box-shadow: 0 0 0 3px var(--pink), 0 3px 0 rgba(59, 42, 85, .12); }
+.skin-card.locked svg.face { filter: saturate(.75); opacity: .75; }
+#btnSkinAction { font-size: 22px; letter-spacing: 2px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+#btnSkinAction svg { width: 34px; height: 20px; }
+#btnSkinAction.off { background: #d9d1e6; box-shadow: 0 6px 0 #b9afc9; color: #fff; }
+#btnSkinAction.done { background: linear-gradient(#9be3a0, #4f9d4a); box-shadow: 0 6px 0 #3b7a38; }
+.shop-tip { margin: 0; font-size: 12px; opacity: .6; }
+.bank { margin: 0; font-size: 14px; font-weight: 700; color: #b9771b; }
+.bank b { font-family: var(--font-num); }

@@ -63,6 +63,7 @@
       </header>
       <div class="menu-bottom">
         <button data-ui id="btnStart" class="big">开始奔跑</button>
+        <button data-ui id="btnShop" class="shop-btn">皮肤商店<span class="wallet-mini"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/><circle cx="9.5" cy="11.2" r="1.6" fill="#2b1d3a"/></svg><b id="menuWallet">0</b></span></button>
         <ul class="gestures">
           <li><i class="g-up"></i>上滑 跳跃</li>
           <li><i class="g-down"></i>下滑 钻过</li>
@@ -97,11 +98,27 @@
           <li><b class="c-wing">天使翅膀</b>12 秒内跳到空中还能再上滑一次，二段跳。</li>
           <li><b class="c-box">纸箱护盾</b>猫猫最爱的纸箱，能替你挡下一次碰撞。</li>
           <li><b class="c-can">鱼罐头</b>前方三条跑道立刻下一场小鱼干雨。</li>
-          <li><b class="c-ach">成就</b>一共 19 个成就，在主页"成就"里查看进度。</li>
+          <li><b class="c-ach">成就</b>一共 21 个成就，在主页"成就"里查看进度。</li>
+          <li><b class="c-skin">皮肤商店</b>每局收集的小鱼干会存进钱包，在主页"皮肤商店"里解锁 7 款新皮肤，可以先试穿再购买。</li>
           <li><b class="c-obs">各种障碍</b>矮墙和坑要跳过，横杆要钻过，大礼盒要绕开；迎面滚来的球可以跳过也可以换道；晃来晃去的小家伙只在两条跑道之间游走，第三条路最安全。</li>
           <li><b class="c-audio">声音</b>主页右上角和暂停菜单里可以分别开关背景音乐和音效（电脑上按 M 切换音乐）。</li>
         </ul>
         <button data-ui id="btnHelpClose" class="big">知道啦</button>
+      </div>
+    </section>
+
+    <!-- 皮肤商店：上半屏透明，能看到 3D 小猫试穿 -->
+    <section id="shop" class="overlay hidden">
+      <header class="shop-top">
+        <button data-ui id="btnShopBack" class="iconbtn" aria-label="返回主页"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="#3b2a55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <h2>皮肤商店</h2>
+        <div class="wallet" aria-label="小鱼干钱包"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/><circle cx="9.5" cy="11.2" r="1.6" fill="#2b1d3a"/></svg><b id="wallet">0</b></div>
+      </header>
+      <div class="shop-panel" data-ui>
+        <div class="shop-info"><b id="skinName"></b><span id="skinDesc"></span></div>
+        <div id="skinList" class="skin-list" data-scroll role="listbox" aria-label="皮肤"></div>
+        <button data-ui id="btnSkinAction" class="big">使用中</button>
+        <p class="shop-tip">每局跑完，收集的小鱼干会存进钱包</p>
       </div>
     </section>
 
@@ -139,6 +156,7 @@
           <div><span>小鱼干</span><b id="oFish">0</b></div>
         </div>
         <p class="bestline">最高分 <b id="oBest">0</b></p>
+        <p id="oBank" class="bank"></p>
         <div id="overAch" class="over-ach hidden"></div>
         <button data-ui id="btnRevive" class="big alt">用 30 条小鱼干续命</button>
         <button data-ui id="btnRetry" class="big">再跑一次</button>

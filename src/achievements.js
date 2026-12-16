@@ -22,6 +22,8 @@ export const ACHIEVEMENTS = [
   { id: 'close3', name: '好险好险', desc: '单局 3 次侧面擦过障碍', glyph: '险', c: '#ff9f80', test: (r) => r.bumps >= 3 },
   { id: 'collector', name: '道具达人', desc: '收集过全部 8 种道具', glyph: '宝', c: '#ff6b8b', test: (r, l) => l.powers.length >= 8 },
   { id: 'revive', name: '九命猫', desc: '用小鱼干续命一次', glyph: '命', c: '#ff4f7b', test: (r) => r.revived },
+  { id: 'fashion', name: '时尚喵', desc: '在皮肤商店解锁第一款新皮肤', glyph: '衣', c: '#a46bff', test: (r, l) => l.skins >= 2 },
+  { id: 'wardrobe', name: '衣橱满满', desc: '解锁全部 8 款皮肤', glyph: '橱', c: '#ff7fb6', test: (r, l) => l.skins >= 8 },
   { id: 'score5k', name: '梦境之星', desc: '单局得分超过 5000', glyph: '星', c: '#ffcf3a', test: (r) => r.score >= 5000 },
 ];
 
@@ -81,10 +83,10 @@ export class Achievements {
     save(LIFE_KEY, this.life);
   }
 
-  check(run) {
+  check(run, extra = {}) {
     // 累计鱼数按"已存 + 本局"实时判断
     const pending = run.fish - (run.counted ? run.counted.fish : 0);
-    const life = { ...this.life, fish: this.life.fish + (run.over ? 0 : pending) };
+    const life = { ...this.life, ...extra, fish: this.life.fish + (run.over ? 0 : pending) };
     for (const a of ACHIEVEMENTS) {
       if (this.unlocked[a.id]) continue;
       if (a.test(run, life)) {

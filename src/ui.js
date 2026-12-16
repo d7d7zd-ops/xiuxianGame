@@ -26,7 +26,7 @@ export class UI {
       vignette: $('vignette'), best: $('best'), music: $('btnMusic'), sfx: $('btnSfx'),
       pauseMusic: $('btnPauseMusic'), pauseSfx: $('btnPauseSfx'),
       loading: $('loading'), achToast: $('achToast'), achGrid: $('achGrid'), achSummary: $('achSummary'),
-      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'),
+      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'), shop: $('shop'),
     };
     this.cache = {};
     this.chips = {};
@@ -210,4 +210,72 @@ export class UI {
     el.classList.toggle('hidden', !list.length);
     el.innerHTML = list.length ? `<p>本局解锁</p><div>${list.map((a) => `${badge(a)}<em>${esc(a.name)}</em>`).join('')}</div>` : '';
   }
+
+  /* ---------- 皮肤商店 ---------- */
+  renderShop(skins, shop, selId) {
+    const sel = skins.find((k) => k.id === selId) || skins[0];
+    $('wallet').textContent = shop.wallet;
+    $('skinName').textContent = sel.name;
+    $('skinDesc').textContent = sel.desc;
+    $('skinList').innerHTML = skins
+      .map((k) => {
+        const own = shop.owned.has(k.id);
+        const use = shop.equipped === k.id;
+        const tag = use ? '<span class="tag use">使用中</span>' : own ? '<span class="tag own">已拥有</span>' : `<span class="tag">${FISH_SVG}${k.price}</span>`;
+        return `<button data-ui class="skin-card${k.id === sel.id ? ' sel' : ''}${own ? '' : ' locked'}" data-skin="${k.id}" role="option" aria-selected="${k.id === sel.id}">${skinFace(k)}<span class="nm">${esc(k.name)}</span>${tag}</button>`;
+      })
+      .join('');
+    const btn = $('btnSkinAction');
+    btn.classList.remove('off', 'done');
+    if (shop.equipped === sel.id) {
+      btn.textContent = '使用中';
+      btn.classList.add('done');
+    } else if (shop.owned.has(sel.id)) {
+      btn.textContent = '换上它';
+    } else if (shop.wallet >= sel.price) {
+      btn.innerHTML = `解锁 ${FISH_SVG}${sel.price}`;
+    } else {
+      btn.innerHTML = `还差 ${FISH_SVG}${sel.price - shop.wallet}`;
+      btn.classList.add('off');
+    }
+  }
+
+  scrollSkinIntoView(id) {
+    const el = document.querySelector(`.skin-card[data-skin="${id}"]`);
+    if (el) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  wallet(n) {
+    $('menuWallet').textContent = n;
+  }
+}
+
+const FISH_SVG = '<svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/></svg>';
+
+// 用 SVG 画一个皮肤的猫脸小头像
+function skinFace(k) {
+  const muzzle = k.muzzle || k.fur;
+  const inner = k.earInner || '#ff9fc4';
+  const acc = k.acc || [];
+  const pat = k.patterns || [];
+  let extra = '';
+  if (pat.includes('tabby')) extra += `<path d="M27 15l2 7M32 13v8M37 15l-2 7" stroke="${k.stripe}" stroke-width="2.4" stroke-linecap="round"/>`;
+  if (pat.includes('stars')) extra += '<circle cx="18" cy="28" r="1.2" fill="#fff"/><circle cx="46" cy="24" r="1" fill="#fff"/><circle cx="40" cy="46" r="1.1" fill="#fff"/>';
+  if (acc.includes('crown')) extra += '<path d="M22 12l3-9 4 6 3-7 3 7 4-6 3 9z" fill="#ffcf3a" stroke="#b9771b" stroke-width="1.2" stroke-linejoin="round"/>';
+  if (acc.includes('wizard')) extra += '<path d="M20 16l16-15 8 15z" fill="#6b4bd6"/><rect x="16" y="14" width="32" height="4" rx="2" fill="#6b4bd6"/><circle cx="37" cy="3" r="2.4" fill="#ffe27a"/>';
+  if (acc.includes('flowers')) extra += [16, 24, 32, 40, 48].map((x, i) => `<circle cx="${x}" cy="${15 - Math.abs(i - 2) * -1}" r="3" fill="${i % 2 ? '#fff' : '#ff9fc7'}"/><circle cx="${x}" cy="${15 - Math.abs(i - 2) * -1}" r="1.2" fill="#ffd24a"/>`).join('');
+  if (acc.includes('bow')) extra += `<path d="M44 14l7-4v8zM44 14l-7-4v8z" fill="${k.bow || '#ff7fb6'}"/><circle cx="44" cy="14" r="2" fill="#ff4f8b"/>`;
+  if (acc.includes('moon')) extra += '<path d="M16 12a6 6 0 1 0 6 8 5 5 0 1 1-6-8z" fill="#ffe27a"/>';
+  if (acc.includes('bowtie')) extra += '<path d="M32 56l-7-4v8zM32 56l7-4v8z" fill="#e8435a"/>';
+  if (acc.includes('scarf')) extra += `<rect x="16" y="52" width="32" height="6" rx="3" fill="${k.scarf}"/>`;
+  return `<svg class="face" viewBox="0 0 64 62" aria-hidden="true">
+    <path d="M11 27L13 6l14 12q5-2 10 0L51 6l2 21q6 9 1 18-7 12-22 12T10 45q-5-9 1-18z" fill="${k.fur}" stroke="${k.outline}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M15 13l9 7-8 3z M49 13l-9 7 8 3z" fill="${inner}"/>
+    ${pat.includes('tux') ? `<path d="M24 44q8-9 16 0q-2 9-8 9t-8-9z" fill="${muzzle}"/>` : `<ellipse cx="28.5" cy="42" rx="4.5" ry="3.6" fill="${muzzle}"/><ellipse cx="35.5" cy="42" rx="4.5" ry="3.6" fill="${muzzle}"/>`}
+    <ellipse cx="23" cy="33" rx="5" ry="5.8" fill="${k.eye}"/><ellipse cx="41" cy="33" rx="5" ry="5.8" fill="${k.eye}"/>
+    <ellipse cx="23" cy="33.5" rx="1.8" ry="4" fill="#141018"/><ellipse cx="41" cy="33.5" rx="1.8" ry="4" fill="#141018"/>
+    <circle cx="21.5" cy="31" r="1.5" fill="#fff"/><circle cx="39.5" cy="31" r="1.5" fill="#fff"/>
+    <ellipse cx="32" cy="39.5" rx="2.2" ry="1.5" fill="${k.nose || '#ff8fb5'}"/>
+    ${extra}
+  </svg>`;
 }

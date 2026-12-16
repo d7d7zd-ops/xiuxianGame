@@ -9,6 +9,7 @@ import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Achievements, ACHIEVEMENTS, newRun } from './achievements.js';
+import { SKINS, Shop } from './skins.js';
 
 /* ---------------- 可调参数（难度偏低） ---------------- */
 const CFG = {
@@ -112,6 +113,8 @@ scene.add(sun);
 
 const world = new World(scene);
 const cat = new Cat();
+const shop = new Shop();
+cat.applySkin(shop.current);
 scene.add(cat.root, cat.shadow);
 const sparks = new Particles(260, true);
 const puffs = new Particles(160, false);
@@ -217,7 +220,7 @@ const G = {
 const params = new URLSearchParams(location.search);
 const DEBUG_START = Math.max(0, Number(params.get('start')) || 0);
 if (params.has('debug')) {
-  window.__dk = { G, CFG, renderer, get ach() { return ach; } };
+  window.__dk = { G, CFG, renderer, shop, cat, get ach() { return ach; } };
   window.__ents = () => world.entities;
   window.__world = world;
 }
@@ -234,6 +237,10 @@ const ach = new Achievements((a) => {
   ui.achievement(a);
   sound.achieve();
 });
+
+function achExtra() {
+  return { skins: shop.owned.size };
+}
 
 function syncRunStats() {
   const r = G.run;
@@ -474,10 +481,15 @@ function showOver() {
   document.getElementById('newBest').classList.toggle('hidden', !isBest);
   const canRevive = !G.reviveUsed && G.fish >= CFG.reviveCost;
   document.getElementById('btnRevive').classList.toggle('hidden', !canRevive);
+  // 本局收集的小鱼干存进钱包（续命后再结束只存增量）
+  const earn = G.fish - (G.run.banked || 0);
+  G.run.banked = G.fish;
+  shop.deposit(earn);
+  document.getElementById('oBank').innerHTML = `+${Math.max(0, earn)} 条小鱼干存进钱包（共 <b>${shop.wallet}</b>）`;
   syncRunStats();
   G.run.over = true;
   ach.endRun(G.run);
-  ach.check(G.run);
+  ach.check(G.run, achExtra());
   ui.runAchievements(ach.thisRun);
   ui.show('hud', false);
   ui.show('over', true);
@@ -531,7 +543,7 @@ function goHome() {
   ui.show('menu', true);
   document.getElementById('best').textContent = G.best;
   ui.achCount(ach.count, ACHIEVEMENTS.length);
-ui.achCount(ach.count, ACHIEVEMENTS.length);
+  ui.wallet(shop.wallet);
 }
 
 function pauseGame() {
@@ -572,6 +584,64 @@ bind('btnHelp', () => {
   sound.click();
   ui.show('help', true);
 });
+/* ---------------- 皮肤商店 ---------------- */
+let shopSel = shop.equipped;
+let shopOpen = false;
+function renderShop() {
+  ui.renderShop(SKINS, shop, shopSel);
+}
+function openShop() {
+  sound.unlock();
+  sound.click();
+  shopOpen = true;
+  shopSel = shop.equipped;
+  ui.show('menu', false);
+  ui.show('shop', true);
+  renderShop();
+  ui.scrollSkinIntoView(shopSel);
+}
+function closeShop() {
+  sound.click();
+  shopOpen = false;
+  cat.applySkin(shop.current); // 试穿没买的皮肤，退出时换回来
+  ui.show('shop', false);
+  ui.show('menu', true);
+  ui.wallet(shop.wallet);
+}
+bind('btnShop', openShop);
+bind('btnShopBack', closeShop);
+document.getElementById('skinList').addEventListener('click', (e) => {
+  const card = e.target.closest('.skin-card');
+  if (!card) return;
+  shopSel = card.dataset.skin;
+  cat.applySkin(shop.get(shopSel)); // 试穿
+  sound.tone(880 + SKINS.findIndex((k) => k.id === shopSel) * 60, 0.08, { type: 'triangle', vol: 0.1 });
+  renderShop();
+  ui.scrollSkinIntoView(shopSel);
+});
+bind('btnSkinAction', () => {
+  const skin = shop.get(shopSel);
+  if (shop.equipped === skin.id) return;
+  if (shop.owned.has(skin.id)) {
+    shop.equip(skin.id);
+    sound.meow();
+  } else if (shop.buy(skin.id)) {
+    shop.equip(skin.id);
+    sound.power();
+    ui.flash('#ffffff', 0.6);
+    ui.pop(`解锁「${skin.name}」！`, 'gold');
+    sparks.emit(0, 1.2, 0, '#ffe27a', 40, { speed: 4, up: 2.5, size: 0.3, life: 1 });
+    ach.check(newRun(), achExtra());
+  } else {
+    sound.bump();
+    ui.pop(`还差 ${skin.price - shop.wallet} 条小鱼干`, 'pink');
+    return;
+  }
+  renderShop();
+});
+ui.wallet(shop.wallet);
+ui.achCount(ach.count, ACHIEVEMENTS.length);
+
 bind('btnAch', () => {
   sound.unlock();
   sound.click();
@@ -920,9 +990,9 @@ function updateCamera(dt) {
   let tx, ty, tz;
   if (G.state === 'menu') {
     tx = 0;
-    ty = 1.05;
-    tz = 3.9;
-    camLookTarget.set(0, 0.42, 0);
+    ty = shopOpen ? 1.0 : 1.1;
+    tz = shopOpen ? 3.4 : 4.1;
+    camLookTarget.set(0, shopOpen ? -0.05 : 0.3, 0);
   } else {
     const fly = G.bubbleT > 0 ? 1 : 0;
     tx = G.x * 0.5;
@@ -988,7 +1058,7 @@ function frame(now) {
     if (achTimer <= 0) {
       achTimer = 0.5;
       syncRunStats();
-      ach.check(G.run);
+      ach.check(G.run, achExtra());
     }
     // 技能就绪提示（仅第一次）
     if (!G.skillHinted && G.energy >= 100 && G.shadowT <= 0 && !G.tutorial) {
@@ -1049,6 +1119,7 @@ function frame(now) {
       laneVel: G.laneVel,
       t: G.t,
       menu: G.state === 'menu',
+      showcase: shopOpen && G.state === 'menu',
       dead: G.state === 'dying' || G.state === 'over',
       deadT: G.deadT,
       invuln: G.invuln,
