@@ -53,6 +53,7 @@
     <div id="hint"></div>
     <div id="banner"><small>进入梦境</small><b></b><span></span></div>
     <div id="pops"></div>
+    <div id="achToast" role="status" aria-live="polite"></div>
 
     <!-- 主菜单 -->
     <section id="menu" class="overlay">
@@ -70,7 +71,8 @@
         </ul>
         <div class="menu-row">
           <span class="best">最高分 <b id="best">0</b></span>
-          <button data-ui id="btnHelp" class="ghost">玩法说明</button>
+          <button data-ui id="btnAch" class="ghost">成就 <b id="achCount">0/0</b></button>
+          <button data-ui id="btnHelp" class="ghost">玩法</button>
         </div>
       </div>
       <div class="audio-btns">
@@ -90,10 +92,26 @@
           <li><b class="c-portal">彩虹传送门</b>每跑 500 米穿过一道彩虹门，进入下一个童话场景：糖果王国 → 月光蘑菇林 → 云端天空城。</li>
           <li><b class="c-heart">九命猫</b>小猫有 3 颗心，撞到障碍只会掉一颗心；路上还能捡到爱心。倒下后可以用 30 条小鱼干续命一次。</li>
           <li><b class="c-side">侧面轻碰</b>换道时擦到大障碍的侧面不会受伤，小猫会自动弹回原跑道。</li>
+          <li><b class="c-bell">金铃铛</b>10 秒内每条小鱼干算两条。</li>
+          <li><b class="c-nip">猫薄荷</b>小猫兴奋地狂奔 4.5 秒，撞到的障碍统统被撞飞，每撞飞一个加 20 分。</li>
+          <li><b class="c-wing">天使翅膀</b>12 秒内跳到空中还能再上滑一次，二段跳。</li>
+          <li><b class="c-box">纸箱护盾</b>猫猫最爱的纸箱，能替你挡下一次碰撞。</li>
+          <li><b class="c-can">鱼罐头</b>前方三条跑道立刻下一场小鱼干雨。</li>
+          <li><b class="c-ach">成就</b>一共 19 个成就，在主页"成就"里查看进度。</li>
           <li><b class="c-obs">各种障碍</b>矮墙和坑要跳过，横杆要钻过，大礼盒要绕开；迎面滚来的球可以跳过也可以换道；晃来晃去的小家伙只在两条跑道之间游走，第三条路最安全。</li>
           <li><b class="c-audio">声音</b>主页右上角和暂停菜单里可以分别开关背景音乐和音效（电脑上按 M 切换音乐）。</li>
         </ul>
         <button data-ui id="btnHelpClose" class="big">知道啦</button>
+      </div>
+    </section>
+
+    <!-- 成就 -->
+    <section id="achPanel" class="overlay dim hidden">
+      <div class="card wide" data-scroll>
+        <h2>成就</h2>
+        <div id="achSummary" class="ach-summary"></div>
+        <ul id="achGrid" class="ach-grid"></ul>
+        <button data-ui id="btnAchClose" class="big">返回</button>
       </div>
     </section>
 
@@ -121,6 +139,7 @@
           <div><span>小鱼干</span><b id="oFish">0</b></div>
         </div>
         <p class="bestline">最高分 <b id="oBest">0</b></p>
+        <div id="overAch" class="over-ach hidden"></div>
         <button data-ui id="btnRevive" class="big alt">用 30 条小鱼干续命</button>
         <button data-ui id="btnRetry" class="big">再跑一次</button>
         <button data-ui id="btnHome" class="ghost">回到主页</button>

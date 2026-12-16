@@ -707,7 +707,70 @@ export function buildPickups() {
     { g: G.sphere, c: '#ffd0de', p: [-0.22, 0.16, 0.12], s: 0.06 },
   ]);
   const bubbleStar = makeProp([], [{ g: G.octa, c: '#fff3a0', s: [0.2, 0.3, 0.12] }]);
-  return { fish, yarn, heart, bubbleStar };
+
+  // 金铃铛：小鱼干翻倍
+  const bellBody = new THREE.LatheGeometry(
+    [[0.02, 0.3], [0.12, 0.28], [0.2, 0.18], [0.24, 0.0], [0.3, -0.15], [0.32, -0.2], [0.0, -0.2]].map(([x, y]) => new THREE.Vector2(x, y)),
+    18
+  );
+  const bell = makeProp([
+    { g: bellBody, c: '#ffcf3a' },
+    { g: G.cyl, c: '#f0a81c', p: [0, -0.17, 0], s: [0.31, 0.05, 0.31] },
+    { g: G.sphere, c: '#b9771b', p: [0, -0.24, 0], s: 0.07 },
+    { g: G.torus, c: '#ff4f6e', p: [-0.14, 0.38, 0], r: [0, 0, 0.5], s: [0.12, 0.09, 0.3] },
+    { g: G.torus, c: '#ff4f6e', p: [0.14, 0.38, 0], r: [0, 0, -0.5], s: [0.12, 0.09, 0.3] },
+    { g: G.sphere, c: '#ff4f6e', p: [0, 0.36, 0], s: 0.06 },
+  ], [{ g: G.sphere, c: '#ffffff', p: [-0.1, 0.08, 0.2], s: [0.05, 0.09, 0.03] }]);
+
+  // 猫薄荷：几片叶子 + 淡紫色小花
+  const nipLit = [{ g: G.cyl, c: '#4f9d4a', p: [0, -0.05, 0], s: [0.03, 0.5, 0.03] }];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    nipLit.push({ g: G.sphere, c: i % 2 ? '#7ee06a' : '#5cc95a', p: [Math.cos(a) * 0.17, -0.05 + (i % 2) * 0.12, Math.sin(a) * 0.17], r: [0, -a, 0.9], s: [0.2, 0.06, 0.11] });
+  }
+  const nipGlow = [];
+  for (let i = 0; i < 7; i++) {
+    nipGlow.push({ g: G.sphere, c: i % 2 ? '#d9b8ff' : '#f2e2ff', p: [rnd(-0.07, 0.07), 0.22 + i * 0.035, rnd(-0.07, 0.07)], s: 0.06 });
+  }
+  const catnip = makeProp(nipLit, nipGlow);
+
+  // 天使翅膀：二段跳
+  const wingParts = [];
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      wingParts.push({ g: G.sphere, c: i === 2 ? '#ffe27a' : '#ffffff', p: [sx * (0.12 + i * 0.09), 0.08 - i * 0.05, 0], r: [0, 0, sx * (-0.9 - i * 0.35)], s: [0.08, 0.28 - i * 0.05, 0.03] });
+    }
+  }
+  const wings = makeProp([], [
+    ...wingParts,
+    { g: G.torus, c: '#ffe27a', p: [0, 0.34, 0], r: [Math.PI / 2, 0, 0], s: [0.15, 0.15, 0.25] },
+    { g: G.sphere, c: '#cfeaff', s: 0.1 },
+  ]);
+
+  // 纸箱：挡一次伤害（猫猫最爱的纸箱）
+  const box = makeProp([
+    { g: G.box, c: '#c99a62', p: [0, 0, 0], s: [0.5, 0.36, 0.4] },
+    { g: G.box, c: '#b88a55', p: [0, 0.24, 0.27], r: [-0.9, 0, 0], s: [0.5, 0.02, 0.22] },
+    { g: G.box, c: '#b88a55', p: [0, 0.24, -0.27], r: [0.9, 0, 0], s: [0.5, 0.02, 0.22] },
+    { g: G.box, c: '#f2e2b8', p: [0, 0, 0.002], s: [0.12, 0.37, 0.41] },
+    { g: G.sphere, c: '#8a5a3c', p: [0.14, 0.02, 0.205], s: [0.05, 0.05, 0.01] },
+    { g: G.sphere, c: '#8a5a3c', p: [0.1, 0.09, 0.205], s: [0.025, 0.025, 0.01] },
+    { g: G.sphere, c: '#8a5a3c', p: [0.16, 0.1, 0.205], s: [0.025, 0.025, 0.01] },
+    { g: G.sphere, c: '#8a5a3c', p: [0.21, 0.07, 0.205], s: [0.025, 0.025, 0.01] },
+  ]);
+
+  // 鱼罐头：前方下一场鱼雨
+  const can = makeProp([
+    { g: G.cyl, c: '#d9dde8', p: [0, 0, 0], s: [0.28, 0.32, 0.28] },
+    { g: G.cyl, c: '#5bb6ff', p: [0, 0, 0], s: [0.285, 0.2, 0.285] },
+    { g: G.cyl, c: '#eef1f8', p: [0, 0.165, 0], s: [0.25, 0.02, 0.25] },
+    { g: G.torus, c: '#b8bfd0', p: [0.08, 0.19, 0], r: [Math.PI / 2, 0, 0], s: [0.08, 0.08, 0.15] },
+  ], [
+    { g: G.sphere, c: '#ffc93c', p: [0, 0, 0.27], s: [0.12, 0.06, 0.03] },
+    { g: G.cone, c: '#ff9d2e', p: [0.14, 0, 0.27], r: [0, 0, Math.PI / 2], s: [0.06, 0.07, 0.02] },
+  ]);
+
+  return { fish, yarn, heart, bubbleStar, bell, catnip, wings, box, can };
 }
 
 // 主题切换处的彩虹传送门

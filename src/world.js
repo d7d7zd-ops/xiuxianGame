@@ -12,6 +12,10 @@ const TILE_COUNT = 9;
 const TRACK_W = 6.9;
 const ROLL_SPEED = 5; // 滚球自己的速度（叠加在世界速度上迎面而来）
 const ROLL_Y = 0.4;
+export const POWER_COLORS = {
+  bubble: '#6cc6ff', yarn: '#ff7fb6', heart: '#ff4f7b', bell: '#ffd24a',
+  catnip: '#7ee06a', wings: '#ffffff', box: '#e0a865', can: '#5bb6ff',
+};
 export const VIEW_AHEAD = 135;
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -31,6 +35,7 @@ export class World {
     this.pick = buildPickups();
     this.portalTpl = buildPortal();
     this.pools = new Map();
+    this.haloGeo = new THREE.RingGeometry(0.45, 0.62, 32);
     this.fishOutlineMat = curve(new THREE.MeshBasicMaterial({ color: '#fff6d2', side: THREE.BackSide }));
 
     this.buildTiles();
@@ -180,10 +185,21 @@ export class World {
         g.add(star, s, rim);
         return g;
       }
-      const g = instantiate(this.pick[type]);
-      g.scale.setScalar(1.3);
+      const g = new THREE.Group();
+      const inner = instantiate(this.pick[type], vcBright);
+      inner.scale.setScalar(1.3);
+      g.add(inner);
+      g.userData.inner = inner;
       return g;
     });
+    // 地上一圈发光光环，让道具和小鱼干区分开
+    if (!obj.userData.halo) {
+      const halo = new THREE.Mesh(this.haloGeo, curve(new THREE.MeshBasicMaterial({ color: POWER_COLORS[type] || '#ffffff', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })));
+      halo.rotation.x = -Math.PI / 2;
+      halo.frustumCulled = false;
+      obj.add(halo);
+      obj.userData.halo = halo;
+    }
     obj.position.set(LANE_X[lane], 0.9, 0);
     const e = { kind: 'power', type, lane, d, y: 0.9, obj, alive: true };
     this.entities.push(e);
@@ -262,6 +278,17 @@ export class World {
       if (e.magnet) continue; // 被毛线球吸引的小鱼干由游戏逻辑控制位置
       const z = runDist - e.d;
       e.obj.position.z = z;
+      if (e.fly) {
+        // 被猫薄荷冲刺撞飞的障碍
+        const f = e.fly;
+        f.vy -= 22 * dt;
+        e.obj.position.x += f.vx * dt;
+        e.obj.position.y += f.vy * dt;
+        e.obj.rotation.x += f.spin * dt;
+        e.obj.rotation.z += f.spin * 0.6 * dt;
+        if (e.obj.position.y < -6) e.alive = false;
+        continue;
+      }
       if (e.kind === 'obs') {
         this.animateObstacle(e, z, dt, t, runDist);
         // 障碍物越过小猫后沉入地面，避免挡住镜头
@@ -272,8 +299,14 @@ export class World {
         e.obj.rotation.z = Math.sin(t * 6 + e.d) * 0.12;
         e.obj.position.y = e.y + Math.sin(t * 4 + e.d) * 0.08;
       } else if (e.kind === 'power') {
-        e.obj.rotation.y = t * 2;
+        const inner = e.obj.userData.inner || e.obj;
+        inner.rotation.y = t * 2;
         e.obj.position.y = e.y + Math.sin(t * 3) * 0.15;
+        const halo = e.obj.userData.halo;
+        if (halo) {
+          halo.position.y = -e.obj.position.y + 0.04;
+          halo.scale.setScalar(1 + Math.sin(t * 4) * 0.12);
+        }
       } else if (e.kind === 'portal') {
         e.obj.userData.veil.material.opacity = 0.14 + Math.sin(t * 4) * 0.06;
       }
@@ -329,8 +362,8 @@ export class World {
     if (Math.random() < 0.11 && d > 120) {
       // 道具行
       const lane = rndi(3);
-      let type = pick(['bubble', 'yarn', 'bubble', 'yarn']);
-      if (game.hearts < game.maxHearts && Math.random() < 0.45) type = 'heart';
+      let type = pick(['bubble', 'bubble', 'yarn', 'yarn', 'bell', 'bell', 'catnip', 'wings', 'wings', 'box', 'box', 'can']);
+      if (game.hearts < game.maxHearts && Math.random() < 0.4) type = 'heart';
       this.addPower(type, lane, d);
       this.fishLine((lane + 1 + rndi(2)) % 3, d - 6, 5);
       this.spawnCursor += gap;
@@ -468,6 +501,13 @@ export class World {
     for (let d = d0; d < d1; d += 2.4) {
       this.addFish(lane, d, y);
       if (++i % 5 === 0) lane = Math.max(0, Math.min(2, lane + (Math.random() < 0.5 ? -1 : 1)));
+    }
+  }
+
+  // 鱼罐头：前方三条跑道铺满小鱼干
+  fishRain(d0, rows = 10) {
+    for (let i = 0; i < rows; i++) {
+      for (const lane of [0, 1, 2]) this.addFish(lane, d0 + i * 2.2, 0.6 + (i % 2) * 0.25);
     }
   }
 

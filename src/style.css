@@ -272,7 +272,8 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .gestures .g-tap { box-shadow: inset 0 0 0 2px var(--violet); }
 .gestures .g-tap::before { border: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--violet); transform: translate(-50%, -50%); box-shadow: 0 0 0 4px rgba(143, 91, 255, .25); }
 
-.menu-row { display: flex; align-items: center; gap: 12px; }
+.menu-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+#btnAch b { font-family: var(--font-num); font-weight: 600; }
 .best {
   min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border-radius: 999px;
   background: rgba(59, 42, 85, .72); color: #fff; font-size: 14px; font-weight: 700;
@@ -322,6 +323,57 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .c-heart { background: #ff4f7b; }
 .c-side { background: #f5a623; }
 .c-obs { background: #8a5236; }
+.c-bell { background: #f0a81c; }
+.c-nip { background: #4f9d4a; }
+.c-wing { background: #6cc6ff; }
+.c-box { background: #b88a55; }
+.c-can { background: #3f8fd6; }
+.c-ach { background: #e8508f; }
+
+/* ---------- 成就 ---------- */
+.badge {
+  flex: none; width: 46px; height: 46px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .55), transparent 45%), var(--bc);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .75), 0 3px 0 rgba(59, 42, 85, .25);
+  color: #fff; font-family: var(--font-title); font-size: 22px; font-style: normal; line-height: 1;
+  text-shadow: 0 2px 0 rgba(59, 42, 85, .35);
+}
+.badge.locked { background: #d9d1e6; color: #f6f2fb; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .6); text-shadow: none; }
+
+#achToast {
+  position: absolute; left: 50%; bottom: calc(var(--sab) + 124px);
+  transform: translate(-50%, 24px); opacity: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 10px;
+  width: min(330px, calc(100% - 32px)); padding: 10px 14px 10px 10px;
+  background: rgba(255, 247, 239, .96); border-radius: 22px;
+  box-shadow: 0 5px 0 rgba(59, 42, 85, .2), 0 12px 24px rgba(43, 24, 74, .25);
+  transition: opacity .35s, transform .35s cubic-bezier(.2, 1.4, .4, 1);
+}
+#achToast.show { opacity: 1; transform: translate(-50%, 0); }
+#achToast small { display: block; font-size: 12px; color: var(--pink-deep); font-weight: 700; }
+#achToast b { display: block; font-family: var(--font-title); font-weight: 400; font-size: 19px; line-height: 1.2; }
+#achToast span { display: block; font-size: 12px; opacity: .75; }
+
+.card.wide { width: min(440px, 100%); }
+.ach-summary { width: 100%; font-size: 14px; text-align: center; }
+.ach-summary b { font-family: var(--font-num); font-size: 18px; }
+.ach-summary i { display: block; height: 8px; margin-top: 6px; border-radius: 4px; background: #e8e0f2; overflow: hidden; }
+.ach-summary i::after { content: ''; display: block; height: 100%; width: var(--p); background: linear-gradient(90deg, #ff9cc8, var(--pink-deep)); border-radius: 4px; }
+.ach-grid { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; }
+.ach-grid li { display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 16px; padding: 8px 10px; }
+.ach-grid li.locked { background: rgba(255, 255, 255, .55); }
+.ach-grid li.locked b { opacity: .6; }
+.ach-grid b { display: block; font-size: 14px; }
+.ach-grid span { display: block; font-size: 12px; line-height: 1.4; opacity: .8; }
+.ach-grid small { display: block; font-size: 11px; color: var(--pink-deep); margin-top: 2px; }
+.ach-grid li.locked small { color: #9a90a8; }
+
+.over-ach { width: 100%; text-align: center; }
+.over-ach p { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--pink-deep); }
+.over-ach div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; align-items: center; }
+.over-ach .badge { width: 34px; height: 34px; font-size: 16px; }
+.over-ach em { font-style: normal; font-size: 13px; font-weight: 700; margin-right: 4px; }
 .c-audio { background: #3b2a55; }
 
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }

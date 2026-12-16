@@ -130,10 +130,10 @@ export function makeProp(lit = [], glow = []) {
   };
 }
 
-export function instantiate(tpl) {
+export function instantiate(tpl, litMat) {
   const g = new THREE.Group();
   if (tpl.lit) {
-    const m = new THREE.Mesh(tpl.lit, vcToon);
+    const m = new THREE.Mesh(tpl.lit, litMat || vcToon);
     m.frustumCulled = false;
     g.add(m);
   }

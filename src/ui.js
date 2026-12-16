@@ -8,7 +8,14 @@ const POWERS = {
   bubble: { name: '梦境泡泡', c: '#6cc6ff' },
   yarn: { name: '毛线磁铁', c: '#ff7fb6' },
   shadow: { name: '影遁中', c: '#8f5bff' },
+  bell: { name: '双倍小鱼干', c: '#ffc93c' },
+  catnip: { name: '猫薄荷冲刺', c: '#5cc95a' },
+  wings: { name: '天使翅膀', c: '#8fd6ff' },
+  box: { name: '纸箱护盾', c: '#c99a62' },
 };
+
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const badge = (a, locked) => `<i class="badge${locked ? ' locked' : ''}" style="--bc:${a.c}">${esc(a.glyph)}</i>`;
 
 export class UI {
   constructor() {
@@ -18,7 +25,8 @@ export class UI {
       menu: $('menu'), help: $('help'), pause: $('pause'), over: $('over'), flash: $('flash'),
       vignette: $('vignette'), best: $('best'), music: $('btnMusic'), sfx: $('btnSfx'),
       pauseMusic: $('btnPauseMusic'), pauseSfx: $('btnPauseSfx'),
-      loading: $('loading'),
+      loading: $('loading'), achToast: $('achToast'), achGrid: $('achGrid'), achSummary: $('achSummary'),
+      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'),
     };
     this.cache = {};
     this.chips = {};
@@ -31,6 +39,8 @@ export class UI {
       this.chips[k] = d;
     }
     this.bannerTimer = 0;
+    this.achQueue = [];
+    this.achBusy = false;
     this.hintKey = '';
   }
 
@@ -152,5 +162,52 @@ export class UI {
     this.el.sfx.setAttribute('aria-label', '音效：' + (sfxOn ? '开' : '关'));
     this.el.pauseMusic.setAttribute('aria-checked', musicOn);
     this.el.pauseSfx.setAttribute('aria-checked', sfxOn);
+  }
+
+  /* ---------- 成就 ---------- */
+  achievement(a) {
+    this.achQueue.push(a);
+    if (!this.achBusy) this.nextAch();
+  }
+
+  nextAch() {
+    const a = this.achQueue.shift();
+    const el = this.el.achToast;
+    if (!a) {
+      this.achBusy = false;
+      return;
+    }
+    this.achBusy = true;
+    el.innerHTML = `${badge(a)}<div><small>成就解锁</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => this.nextAch(), 350);
+    }, 2600);
+  }
+
+  achCount(n, total) {
+    this.el.achCount.textContent = `${n}/${total}`;
+  }
+
+  achievementList(list, unlocked) {
+    const n = list.filter((a) => unlocked[a.id]).length;
+    this.el.achSummary.innerHTML = `已解锁 <b>${n}</b> / ${list.length}<i style="--p:${(n / list.length) * 100}%"></i>`;
+    this.el.achGrid.innerHTML = list
+      .map((a) => {
+        const at = unlocked[a.id];
+        const date = at ? new Date(at) : null;
+        const when = date ? `${date.getMonth() + 1}月${date.getDate()}日解锁` : '未解锁';
+        return `<li class="${at ? '' : 'locked'}">${badge(a, !at)}<div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span><small>${when}</small></div></li>`;
+      })
+      .join('');
+  }
+
+  runAchievements(list) {
+    const el = this.el.overAch;
+    el.classList.toggle('hidden', !list.length);
+    el.innerHTML = list.length ? `<p>本局解锁</p><div>${list.map((a) => `${badge(a)}<em>${esc(a.name)}</em>`).join('')}</div>` : '';
   }
 }

@@ -8,6 +8,7 @@ import { Particles, Ambient, pointScale } from './particles.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
+import { Achievements, ACHIEVEMENTS, newRun } from './achievements.js';
 
 /* ---------------- 可调参数（难度偏低） ---------------- */
 const CFG = {
@@ -24,6 +25,9 @@ const CFG = {
   magnetTime: 9,
   energyPerFish: 3.5,
   reviveCost: 30,
+  bellTime: 10, // 金铃铛：小鱼干翻倍
+  catnipTime: 4.5, // 猫薄荷：狂奔并撞飞障碍
+  wingsTime: 12, // 天使翅膀：可以二段跳
 };
 
 const store = {
@@ -200,6 +204,12 @@ const G = {
   tutorial: store.get('dk_tut', '0') !== '1',
   skillHinted: store.get('dk_tut_skill', '0') === '1',
   seenPowers: {},
+  bellT: 0,
+  catnipT: 0,
+  wingsT: 0,
+  airJumps: 0,
+  shield: false,
+  run: newRun(),
   best: Number(store.get('dk_best', '0')) || 0,
 };
 
@@ -207,7 +217,7 @@ const G = {
 const params = new URLSearchParams(location.search);
 const DEBUG_START = Math.max(0, Number(params.get('start')) || 0);
 if (params.has('debug')) {
-  window.__dk = { G, CFG, renderer };
+  window.__dk = { G, CFG, renderer, get ach() { return ach; } };
   window.__ents = () => world.entities;
   window.__world = world;
 }
@@ -216,6 +226,20 @@ function vibrate(p) {
   try {
     if (navigator.vibrate) navigator.vibrate(p);
   } catch (e) { /* 部分内嵌环境不允许震动 */ }
+}
+
+const _c = new THREE.Color();
+let achTimer = 0.5;
+const ach = new Achievements((a) => {
+  ui.achievement(a);
+  sound.achieve();
+});
+
+function syncRunStats() {
+  const r = G.run;
+  r.dist = G.runDist - DEBUG_START;
+  r.score = score();
+  r.cleanBest = Math.max(r.cleanBest, G.runDist - r.cleanFrom);
 }
 
 function score() {
@@ -229,12 +253,16 @@ function resetRun() {
     sliding: false, slideT: 0, slideQueued: false, hearts: CFG.maxHearts, invuln: 0,
     fish: 0, bonus: 0, energy: 0, shadowT: 0, bubbleT: 0, magnetT: 0, combo: 0, comboT: 0,
     themeIdx: 0, deadT: 0, reviveUsed: false, shake: 0,
+    bellT: 0, catnipT: 0, wingsT: 0, airJumps: 0, shield: false, run: newRun(),
   });
   if (DEBUG_START) {
     G.runDist = DEBUG_START;
     G.themeIdx = themeIndexAt(DEBUG_START);
     G.tutorial = false;
   }
+  G.run.cleanFrom = G.runDist;
+  G.run.themes = new Set([G.themeIdx]);
+  ach.startRun();
   world.reset(G.runDist);
   sparks.clear();
   puffs.clear();
@@ -267,6 +295,7 @@ function doSwipe(dir) {
   } else if (dir === 'up') {
     if (G.bubbleT > 0) return;
     if (G.grounded || G.coyote > 0) jump();
+    else if (G.wingsT > 0 && G.airJumps > 0) doubleJump();
     else G.jumpBuffer = 0.18;
   } else if (dir === 'down') {
     if (G.bubbleT > 0) return;
@@ -284,14 +313,28 @@ function jump() {
   G.jumpBuffer = 0;
   G.sliding = false;
   G.slideT = 0;
+  G.airJumps = 1;
+  G.run.jumps++;
   sound.jump();
   puffs.emit(G.x, 0.1, 0.2, '#ffffff', 6, { speed: 1.5, up: 0.5, size: 0.35, life: 0.45, gravity: 0 });
+}
+
+// 天使翅膀：空中再跳一次
+function doubleJump() {
+  G.airJumps--;
+  G.vy = CFG.jumpV * 0.95;
+  G.slideQueued = false;
+  G.run.doubleJumps++;
+  sound.tone(620, 0.2, { type: 'sine', vol: 0.16, slide: 2 });
+  sound.tone(1240, 0.15, { type: 'triangle', vol: 0.06, delay: 0.05 });
+  sparks.emit(G.x, G.y + 0.7, 0.2, '#ffffff', 14, { speed: 2.5, up: -0.5, size: 0.3, life: 0.6, gravity: -2 });
 }
 
 function startSlide() {
   G.sliding = true;
   G.slideT = CFG.slideTime;
   G.slideQueued = false;
+  G.run.slides++;
   sound.slide();
 }
 
@@ -313,19 +356,27 @@ function activateShadow() {
 
 function collectFish(e) {
   e.alive = false;
-  G.fish++;
+  const n = G.bellT > 0 ? 2 : 1; // 金铃铛：一条算两条
+  G.fish += n;
+  G.run.fish += n;
   G.energy = Math.min(100, G.energy + CFG.energyPerFish);
   G.combo = G.comboT > 0 ? G.combo + 1 : 0;
+  G.run.maxCombo = Math.max(G.run.maxCombo, G.combo + 1);
   G.comboT = 0.5;
   sound.fish(G.combo);
   const p = e.obj.position;
-  sparks.emit(p.x, p.y, p.z, '#ffe27a', 5, { speed: 2, up: 1.5, size: 0.22, life: 0.45 });
+  sparks.emit(p.x, p.y, p.z, '#ffe27a', n * 5, { speed: 2, up: 1.5, size: 0.22, life: 0.45 });
 }
 
 const POWER_INFO = {
   bubble: { pop: '梦境泡泡！', tip: '飘在空中，沿着天上的小鱼干飞吧', cls: '' },
   yarn: { pop: '魔法毛线球！', tip: '附近的小鱼干会自己飞过来', cls: 'pink' },
   heart: { pop: '+1 爱心', tip: '', cls: 'pink' },
+  bell: { pop: '金铃铛！', tip: '10 秒内小鱼干一条算两条', cls: 'gold' },
+  catnip: { pop: '猫薄荷！', tip: '狂奔冲刺，把障碍统统撞飞', cls: '' },
+  wings: { pop: '天使翅膀！', tip: '在空中再上滑一次可以二段跳', cls: '' },
+  box: { pop: '纸箱护盾！', tip: '能替你挡下一次碰撞', cls: 'gold' },
+  can: { pop: '鱼罐头！下鱼雨啦', tip: '', cls: 'gold' },
 };
 
 function collectPower(e) {
@@ -334,6 +385,7 @@ function collectPower(e) {
   sparks.emit(p.x, p.y, p.z, '#ffffff', 20, { speed: 4, up: 2, size: 0.3, life: 0.7 });
   const info = POWER_INFO[e.type];
   ui.pop(info.pop, info.cls);
+  ach.addPower(e.type);
   if (e.type === 'heart') {
     G.hearts = Math.min(G.maxHearts, G.hearts + 1);
     sound.heart();
@@ -351,10 +403,36 @@ function collectPower(e) {
     if (!wasActive) world.skyTrail(G.runDist + 10, G.runDist + 10 + G.speed * (CFG.bubbleTime - 1.2), 3.9);
   } else if (e.type === 'yarn') {
     G.magnetT = CFG.magnetTime;
+  } else if (e.type === 'bell') {
+    G.bellT = CFG.bellTime;
+  } else if (e.type === 'catnip') {
+    G.catnipT = CFG.catnipTime;
+    G.run.smash = 0;
+    ui.flash('#7ee06a', 0.35);
+  } else if (e.type === 'wings') {
+    G.wingsT = CFG.wingsTime;
+    if (!G.grounded) G.airJumps = 1;
+  } else if (e.type === 'box') {
+    G.shield = true;
+  } else if (e.type === 'can') {
+    world.fishRain(G.runDist + 10, 10);
   }
 }
 
 function hurt() {
+  if (G.shield) {
+    G.shield = false;
+    G.invuln = 1.2;
+    G.shake = 0.3;
+    G.run.boxBlocks++;
+    sound.bump();
+    sound.noise(0.3, 0.3, 600);
+    ui.pop('纸箱挡住了！', 'gold');
+    vibrate(30);
+    puffs.emit(G.x, G.y + 0.6, 0, '#c99a62', 16, { speed: 4, up: 3, size: 0.35, life: 0.8, gravity: -9 });
+    return;
+  }
+  G.run.cleanFrom = G.runDist;
   G.hearts--;
   G.invuln = CFG.invuln;
   G.slow = 0.55;
@@ -372,6 +450,9 @@ function die() {
   G.shadowT = 0;
   G.bubbleT = 0;
   G.magnetT = 0;
+  G.bellT = 0;
+  G.catnipT = 0;
+  G.wingsT = 0;
   sound.stopMusic();
   sound.gameOver();
   vibrate([60, 50, 120]);
@@ -393,6 +474,11 @@ function showOver() {
   document.getElementById('newBest').classList.toggle('hidden', !isBest);
   const canRevive = !G.reviveUsed && G.fish >= CFG.reviveCost;
   document.getElementById('btnRevive').classList.toggle('hidden', !canRevive);
+  syncRunStats();
+  G.run.over = true;
+  ach.endRun(G.run);
+  ach.check(G.run);
+  ui.runAchievements(ach.thisRun);
   ui.show('hud', false);
   ui.show('over', true);
 }
@@ -401,6 +487,9 @@ function revive() {
   if (G.reviveUsed || G.fish < CFG.reviveCost) return;
   G.reviveUsed = true;
   G.fish -= CFG.reviveCost;
+  G.run.revived = true;
+  G.run.over = false;
+  G.run.cleanFrom = G.runDist;
   G.hearts = 1;
   G.invuln = 2.5;
   G.slow = 0.5;
@@ -441,6 +530,8 @@ function goHome() {
   ui.show('hud', false);
   ui.show('menu', true);
   document.getElementById('best').textContent = G.best;
+  ui.achCount(ach.count, ACHIEVEMENTS.length);
+ui.achCount(ach.count, ACHIEVEMENTS.length);
 }
 
 function pauseGame() {
@@ -480,6 +571,16 @@ bind('btnHelp', () => {
   sound.unlock();
   sound.click();
   ui.show('help', true);
+});
+bind('btnAch', () => {
+  sound.unlock();
+  sound.click();
+  ui.achievementList(ACHIEVEMENTS, ach.unlocked);
+  ui.show('achPanel', true);
+});
+bind('btnAchClose', () => {
+  sound.click();
+  ui.show('achPanel', false);
 });
 bind('btnHelpClose', () => {
   sound.click();
@@ -524,6 +625,7 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------------- 尺寸适配 ---------------- */
 let camDist = 9;
+let baseFov = 60;
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -531,7 +633,8 @@ function resize() {
   const aspect = w / h;
   camera.aspect = aspect;
   // 竖屏时用更大的视角，并根据屏幕宽度自动拉远镜头，保证三条跑道都在画面内
-  camera.fov = aspect < 0.8 ? 70 : 56;
+  baseFov = aspect < 0.8 ? 70 : 56;
+  camera.fov = baseFov;
   camera.updateProjectionMatrix();
   const halfW = 3.15;
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect;
@@ -583,7 +686,7 @@ function updateRun(dt) {
   // 速度
   G.speed = Math.min(CFG.maxSpeed, G.speed + CFG.accel * dt);
   G.slow += (1 - G.slow) * Math.min(1, dt * 1.2);
-  const spd = G.speed * G.slow * (G.shadowT > 0 ? 1.25 : 1);
+  const spd = G.speed * G.slow * (G.catnipT > 0 ? 1.6 : G.shadowT > 0 ? 1.25 : 1);
   const dz = spd * dt;
   G.runDist += dz;
 
@@ -593,6 +696,18 @@ function updateRun(dt) {
   G.coyote -= dt;
   G.jumpBuffer -= dt;
   if (G.magnetT > 0) G.magnetT = Math.max(0, G.magnetT - dt);
+  if (G.bellT > 0) G.bellT = Math.max(0, G.bellT - dt);
+  if (G.wingsT > 0) {
+    G.wingsT = Math.max(0, G.wingsT - dt);
+    if (G.wingsT === 0) G.airJumps = 0;
+  }
+  if (G.catnipT > 0) {
+    G.catnipT -= dt;
+    if (G.catnipT <= 0) {
+      G.catnipT = 0;
+      G.invuln = Math.max(G.invuln, 0.8);
+    }
+  }
   if (G.shadowT > 0) {
     G.shadowT -= dt;
     if (G.shadowT <= 0) {
@@ -650,6 +765,7 @@ function updateRun(dt) {
   const ti = themeIndexAt(G.runDist);
   if (ti !== G.themeIdx) {
     G.themeIdx = ti;
+    G.run.themes.add(ti);
     ui.banner(THEMES[ti]);
     ui.flash('#ffffff', 0.85);
     sound.portal();
@@ -671,6 +787,15 @@ function updateRun(dt) {
   if (G.shadowT > 0 && Math.random() < dt * 40) {
     puffs.emit(G.x + (Math.random() - 0.5) * 0.5, G.y + 0.3 + Math.random() * 0.8, 0.4, '#2a1450', 1, { speed: 0.4, up: 0.2, size: 0.55, life: 0.55, gravity: 0, vz: 3 });
     sparks.emit(G.x, G.y + 0.6, 0.3, '#b38bff', 1, { speed: 1.2, up: 0.5, size: 0.22, life: 0.5, vz: 2 });
+  }
+  if (G.catnipT > 0 && Math.random() < dt * 45) {
+    // 彩虹拖尾
+    _c.setHSL(Math.random(), 0.9, 0.65);
+    sparks.emit(G.x + (Math.random() - 0.5) * 0.6, G.y + 0.2 + Math.random() * 0.9, 0.5, _c.getStyle(), 1, { speed: 0.6, up: 0.3, size: 0.3, life: 0.5, gravity: 0, vz: 6 });
+  }
+  if (!G.grounded && G.bubbleT <= 0 && Math.random() < dt * 25) {
+    // 毛球翻滚时的星星轨迹
+    sparks.emit(G.x, G.y + 0.5, 0.3, '#fff3c4', 1, { speed: 0.4, up: 0, size: 0.2, life: 0.4, gravity: 0, vz: 3 });
   }
   if (G.bubbleT > 0 && Math.random() < dt * 6) {
     sparks.emit(G.x, G.y + 0.2, 0.2, '#bfe8ff', 1, { speed: 0.5, up: -0.5, size: 0.25, life: 0.8, gravity: 0, vz: 2 });
@@ -721,9 +846,25 @@ function collide() {
     if (ox <= 0 || oz <= 0) continue;
     if (!(G.y < b.y1 && catTop > b.y0)) continue;
 
+    if (G.catnipT > 0) {
+      e.hitDone = true;
+      if (e.type === 'pit') continue; // 冲刺速度太快，直接飞过坑
+      // 猫薄荷冲刺：把障碍撞飞
+      const dir = e.x === G.x ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(e.x - G.x);
+      e.fly = { vx: dir * (5 + Math.random() * 4), vy: 9 + Math.random() * 4, spin: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 6) };
+      G.bonus += 20;
+      G.run.smash++;
+      G.run.smashBest = Math.max(G.run.smashBest, G.run.smash);
+      G.shake = Math.max(G.shake, 0.25);
+      sound.smash();
+      ui.pop('撞飞 +20', 'gold');
+      sparks.emit(e.x, 1, z, '#ffffff', 14, { speed: 5, up: 3, size: 0.35, life: 0.6 });
+      continue;
+    }
     if (G.shadowT > 0) {
       // 影遁穿越：额外奖励
       e.hitDone = true;
+      G.run.shadowPass++;
       G.bonus += 30;
       ui.pop('穿影 +30', 'violet');
       sparks.emit(e.x, 1, z, '#b38bff', 12, { speed: 3, up: 1.5, size: 0.3, life: 0.6 });
@@ -734,6 +875,7 @@ function collide() {
     if (e.type === 'block' && lateral && ox < oz) {
       e.hitDone = true;
       G.lane = G.prevLane;
+      G.run.bumps++;
       G.shake = Math.max(G.shake, 0.2);
       sound.bump();
       ui.pop('好险！', 'pink');
@@ -742,6 +884,7 @@ function collide() {
     // 游走的小家伙从侧面蹭到你：只是轻轻撞一下
     if (e.type === 'sway' && ox < oz * 0.8) {
       e.hitDone = true;
+      G.run.bumps++;
       G.shake = Math.max(G.shake, 0.2);
       sound.bump();
       ui.pop('好险！', 'pink');
@@ -799,6 +942,11 @@ function updateCamera(dt) {
   }
   camera.lookAt(camLook);
   sky.position.copy(camera.position);
+  const fov = baseFov + (G.catnipT > 0 ? 10 : 0);
+  if (Math.abs(camera.fov - fov) > 0.05) {
+    camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
+    camera.updateProjectionMatrix();
+  }
 }
 
 let last = performance.now();
@@ -836,6 +984,12 @@ function frame(now) {
     updateTutorial();
     dz = updateRun(dt);
     updateMagnetFish(dt);
+    achTimer -= rdt;
+    if (achTimer <= 0) {
+      achTimer = 0.5;
+      syncRunStats();
+      ach.check(G.run);
+    }
     // 技能就绪提示（仅第一次）
     if (!G.skillHinted && G.energy >= 100 && G.shadowT <= 0 && !G.tutorial) {
       G.skillHinted = true;
@@ -899,6 +1053,10 @@ function frame(now) {
       deadT: G.deadT,
       invuln: G.invuln,
       bubble: G.bubbleT > 0,
+      wings: G.wingsT > 0,
+      wingsFade: G.wingsT < 2 && Math.floor(G.t * 8) % 2 ? 0.6 : 1,
+      shield: G.shield,
+      catnip: G.catnipT > 0,
     });
 
     orbitYarn.visible = G.magnetT > 0;
@@ -923,6 +1081,10 @@ function frame(now) {
     ui.power('bubble', G.bubbleT / CFG.bubbleTime);
     ui.power('yarn', G.magnetT / CFG.magnetTime);
     ui.power('shadow', G.shadowT / CFG.shadowTime);
+    ui.power('bell', G.bellT / CFG.bellTime);
+    ui.power('catnip', G.catnipT / CFG.catnipTime);
+    ui.power('wings', G.wingsT / CFG.wingsTime);
+    ui.power('box', G.shield ? 1 : 0);
     ui.vignette(G.shadowT > 0 ? 'on' : G.hearts === 1 ? 'hurt' : '');
   }
 

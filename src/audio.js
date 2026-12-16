@@ -149,6 +149,15 @@ export class Sound {
   gameOver() {
     [12, 7, 4, 0].forEach((s, i) => this.tone(this.midi(67 + s), 0.4, { type: 'triangle', vol: 0.14, delay: i * 0.16 }));
   }
+  achieve() {
+    [0, 4, 7, 12].forEach((n, i) => this.tone(this.midi(79 + n), 0.35, { type: 'triangle', vol: 0.13, delay: 0.25 + i * 0.08 }));
+    this.tone(this.midi(103), 0.6, { type: 'sine', vol: 0.06, delay: 0.6 });
+  }
+  smash() {
+    this.noise(0.18, 0.35, 700);
+    this.tone(300, 0.2, { type: 'square', vol: 0.06, slide: 2.5 });
+    this.tone(this.midi(88), 0.15, { type: 'triangle', vol: 0.1, delay: 0.05 });
+  }
   click() { this.tone(880, 0.06, { type: 'sine', vol: 0.1 }); }
 
   /* ---------- 音乐盒背景音乐 ---------- */

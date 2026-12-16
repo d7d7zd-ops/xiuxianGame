@@ -1,0 +1,98 @@
+// 成就系统：单局数据 run + 累计数据 life，解锁记录保存在本机
+const KEY = 'dk_ach';
+const LIFE_KEY = 'dk_life';
+
+// glyph 是徽章上的字，c 是徽章颜色
+export const ACHIEVEMENTS = [
+  { id: 'first', name: '初次梦游', desc: '完成第一次奔跑', glyph: '梦', c: '#ff7fb6', test: (r) => r.over },
+  { id: 'm100', name: '百米小猫', desc: '单局跑出 100 米', glyph: '百', c: '#ffb347', test: (r) => r.dist >= 100 },
+  { id: 'm1000', name: '千米旅行家', desc: '单局跑出 1000 米', glyph: '千', c: '#f5a623', test: (r) => r.dist >= 1000 },
+  { id: 'm3000', name: '梦境长跑家', desc: '单局跑出 3000 米', glyph: '远', c: '#e8508f', test: (r) => r.dist >= 3000 },
+  { id: 'worlds', name: '三界漫游', desc: '单局走遍糖果王国、月光蘑菇林、云端天空城', glyph: '虹', c: '#a88bff', test: (r) => r.themes.size >= 3 },
+  { id: 'fish100', name: '小鱼干收藏家', desc: '单局收集 100 条小鱼干', glyph: '鱼', c: '#ffc93c', test: (r) => r.fish >= 100 },
+  { id: 'fish1000', name: '大胃王', desc: '累计收集 1000 条小鱼干', glyph: '饱', c: '#ff9d2e', test: (r, l) => l.fish >= 1000 },
+  { id: 'combo', name: '一口气吃光', desc: '连续吃到 20 条小鱼干', glyph: '连', c: '#ffd24a', test: (r) => r.maxCombo >= 20 },
+  { id: 'jumper', name: '弹跳毛球', desc: '单局跳跃 50 次', glyph: '跳', c: '#6cc6ff', test: (r) => r.jumps >= 50 },
+  { id: 'slider', name: '滑铲高手', desc: '单局下滑 30 次', glyph: '滑', c: '#4fb8ff', test: (r) => r.slides >= 30 },
+  { id: 'double', name: '会飞的猫', desc: '戴着天使翅膀完成一次二段跳', glyph: '翼', c: '#8fd6ff', test: (r) => r.doubleJumps >= 1 },
+  { id: 'shadow10', name: '影子大师', desc: '单局用影遁穿过 10 个障碍', glyph: '影', c: '#8f5bff', test: (r) => r.shadowPass >= 10 },
+  { id: 'smash5', name: '猫薄荷狂热', desc: '一次猫薄荷冲刺撞飞 5 个障碍', glyph: '撞', c: '#5cc95a', test: (r) => r.smashBest >= 5 },
+  { id: 'box', name: '纸箱真香', desc: '让纸箱替你挡下一次碰撞', glyph: '箱', c: '#c99a62', test: (r) => r.boxBlocks >= 1 },
+  { id: 'clean500', name: '毫发无伤', desc: '连续 500 米没有受伤', glyph: '安', c: '#7ee8b0', test: (r) => r.cleanBest >= 500 },
+  { id: 'close3', name: '好险好险', desc: '单局 3 次侧面擦过障碍', glyph: '险', c: '#ff9f80', test: (r) => r.bumps >= 3 },
+  { id: 'collector', name: '道具达人', desc: '收集过全部 8 种道具', glyph: '宝', c: '#ff6b8b', test: (r, l) => l.powers.length >= 8 },
+  { id: 'revive', name: '九命猫', desc: '用小鱼干续命一次', glyph: '命', c: '#ff4f7b', test: (r) => r.revived },
+  { id: 'score5k', name: '梦境之星', desc: '单局得分超过 5000', glyph: '星', c: '#ffcf3a', test: (r) => r.score >= 5000 },
+];
+
+function load(key, d) {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : d;
+  } catch (e) {
+    return d;
+  }
+}
+function save(key, v) {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch (e) { /* 无痕模式下不保存 */ }
+}
+
+export function newRun() {
+  return {
+    over: false, dist: 0, fish: 0, score: 0, jumps: 0, slides: 0, doubleJumps: 0,
+    shadowPass: 0, smash: 0, smashBest: 0, boxBlocks: 0, bumps: 0, revived: false,
+    combo: 0, maxCombo: 0, cleanFrom: 0, cleanBest: 0, themes: new Set([0]),
+  };
+}
+
+export class Achievements {
+  constructor(onUnlock) {
+    this.onUnlock = onUnlock;
+    this.unlocked = load(KEY, {});
+    this.life = { fish: 0, dist: 0, runs: 0, powers: [], ...load(LIFE_KEY, {}) };
+    this.thisRun = [];
+  }
+
+  get count() {
+    return ACHIEVEMENTS.filter((a) => this.unlocked[a.id]).length;
+  }
+
+  startRun() {
+    this.thisRun = [];
+  }
+
+  addPower(type) {
+    if (!this.life.powers.includes(type)) {
+      this.life.powers.push(type);
+      save(LIFE_KEY, this.life);
+    }
+  }
+
+  // 一局结束时把这局的数据累加进总数
+  endRun(run) {
+    // 续命后再结束时只累加增量，避免重复计算
+    const c = run.counted || { fish: 0, dist: 0, run: false };
+    this.life.fish += run.fish - c.fish;
+    this.life.dist += Math.max(0, Math.floor(run.dist) - c.dist);
+    if (!c.run) this.life.runs += 1;
+    run.counted = { fish: run.fish, dist: Math.floor(run.dist), run: true };
+    save(LIFE_KEY, this.life);
+  }
+
+  check(run) {
+    // 累计鱼数按"已存 + 本局"实时判断
+    const pending = run.fish - (run.counted ? run.counted.fish : 0);
+    const life = { ...this.life, fish: this.life.fish + (run.over ? 0 : pending) };
+    for (const a of ACHIEVEMENTS) {
+      if (this.unlocked[a.id]) continue;
+      if (a.test(run, life)) {
+        this.unlocked[a.id] = Date.now();
+        this.thisRun.push(a);
+        save(KEY, this.unlocked);
+        this.onUnlock(a);
+      }
+    }
+  }
+}
