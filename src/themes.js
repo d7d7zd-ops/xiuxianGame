@@ -770,7 +770,26 @@ export function buildPickups() {
     { g: G.cone, c: '#ff9d2e', p: [0.14, 0, 0.27], r: [0, 0, Math.PI / 2], s: [0.06, 0.07, 0.02] },
   ]);
 
-  return { fish, yarn, heart, bubbleStar, bell, catnip, wings, box, can };
+  // 牛奶瓶：变身用的特殊食物，喝够了就变成大猫
+  const bottle = new THREE.LatheGeometry(
+    [[0, -0.26], [0.15, -0.26], [0.18, -0.22], [0.18, 0.04], [0.15, 0.12], [0.09, 0.19], [0.08, 0.26], [0, 0.26]].map(([x, y]) => new THREE.Vector2(x, y)),
+    18
+  );
+  const milk = makeProp([
+    { g: bottle, c: '#fffdf8' },
+    { g: G.cyl, c: '#8fd0ff', p: [0, -0.07, 0], s: [0.185, 0.13, 0.185] },
+    { g: G.cyl, c: '#ff7fb6', p: [0, 0.285, 0], s: [0.095, 0.06, 0.095] },
+    { g: G.cyl, c: '#ffffff', p: [0, 0.32, 0], s: [0.07, 0.02, 0.07] },
+  ], [
+    // 标签上的猫爪印
+    { g: G.sphere, c: '#ff7fb6', p: [0, -0.09, 0.186], s: [0.04, 0.032, 0.01] },
+    { g: G.sphere, c: '#ff7fb6', p: [-0.04, -0.04, 0.18], s: 0.014 },
+    { g: G.sphere, c: '#ff7fb6', p: [0, -0.03, 0.186], s: 0.014 },
+    { g: G.sphere, c: '#ff7fb6', p: [0.04, -0.04, 0.18], s: 0.014 },
+    { g: G.sphere, c: '#ffffff', p: [-0.1, 0.02, 0.15], s: [0.025, 0.08, 0.01] },
+  ]);
+
+  return { fish, yarn, heart, bubbleStar, bell, catnip, wings, box, can, milk };
 }
 
 // 主题切换处的彩虹传送门

@@ -22,6 +22,8 @@ export const ACHIEVEMENTS = [
   { id: 'close3', name: '好险好险', desc: '单局 3 次侧面擦过障碍', glyph: '险', c: '#ff9f80', test: (r) => r.bumps >= 3 },
   { id: 'collector', name: '道具达人', desc: '收集过全部 8 种道具', glyph: '宝', c: '#ff6b8b', test: (r, l) => l.powers.length >= 8 },
   { id: 'revive', name: '九命猫', desc: '用小鱼干续命一次', glyph: '命', c: '#ff4f7b', test: (r) => r.revived },
+  { id: 'giant', name: '巨猫出动', desc: '喝够牛奶，第一次变身大猫', glyph: '巨', c: '#ffb020', test: (r) => r.giants >= 1 },
+  { id: 'rampage', name: '横冲直撞', desc: '一次变身撞飞 12 个障碍', glyph: '轰', c: '#ff6b3d', test: (r) => r.giantSmashBest >= 12 },
   { id: 'fashion', name: '时尚喵', desc: '在皮肤商店解锁第一款新皮肤', glyph: '衣', c: '#a46bff', test: (r, l) => l.skins >= 2 },
   { id: 'wardrobe', name: '衣橱满满', desc: '解锁全部 8 款皮肤', glyph: '橱', c: '#ff7fb6', test: (r, l) => l.skins >= 8 },
   { id: 'score5k', name: '梦境之星', desc: '单局得分超过 5000', glyph: '星', c: '#ffcf3a', test: (r) => r.score >= 5000 },
@@ -44,7 +46,7 @@ function save(key, v) {
 export function newRun() {
   return {
     over: false, dist: 0, fish: 0, score: 0, jumps: 0, slides: 0, doubleJumps: 0,
-    shadowPass: 0, smash: 0, smashBest: 0, boxBlocks: 0, bumps: 0, revived: false,
+    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, boxBlocks: 0, bumps: 0, revived: false,
     combo: 0, maxCombo: 0, cleanFrom: 0, cleanBest: 0, themes: new Set([0]),
   };
 }

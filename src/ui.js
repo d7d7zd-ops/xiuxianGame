@@ -12,6 +12,7 @@ const POWERS = {
   catnip: { name: '猫薄荷冲刺', c: '#5cc95a' },
   wings: { name: '天使翅膀', c: '#8fd6ff' },
   box: { name: '纸箱护盾', c: '#c99a62' },
+  giant: { name: '大猫变身', c: '#ffb020' },
 };
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,6 +40,8 @@ export class UI {
       this.chips[k] = d;
     }
     this.bannerTimer = 0;
+    this.milkEl = $('milk');
+    this.milkPips = [];
     this.achQueue = [];
     this.achBusy = false;
     this.hintKey = '';
@@ -209,6 +212,25 @@ export class UI {
     const el = this.el.overAch;
     el.classList.toggle('hidden', !list.length);
     el.innerHTML = list.length ? `<p>本局解锁</p><div>${list.map((a) => `${badge(a)}<em>${esc(a.name)}</em>`).join('')}</div>` : '';
+  }
+
+  /* ---------- 牛奶计量条 ---------- */
+  milk(n, need, giant) {
+    this.set('milk', n + '/' + need + (giant ? 'g' : ''), () => {
+      if (this.milkPips.length !== need) {
+        this.milkEl.querySelector('.pips').innerHTML = '<i></i>'.repeat(need);
+        this.milkPips = [...this.milkEl.querySelectorAll('.pips i')];
+      }
+      this.milkPips.forEach((p, i) => p.classList.toggle('on', giant || i < n));
+      this.milkEl.classList.toggle('giant', giant);
+      this.milkEl.classList.toggle('near', !giant && n === need - 1);
+      if (n > 0 && !giant) {
+        const pip = this.milkPips[n - 1];
+        pip.classList.remove('pop');
+        void pip.offsetWidth;
+        pip.classList.add('pop');
+      }
+    });
   }
 
   /* ---------- 皮肤商店 ---------- */

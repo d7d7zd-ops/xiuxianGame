@@ -158,6 +158,29 @@ export class Sound {
     this.tone(300, 0.2, { type: 'square', vol: 0.06, slide: 2.5 });
     this.tone(this.midi(88), 0.15, { type: 'triangle', vol: 0.1, delay: 0.05 });
   }
+  // 喝牛奶：一瓶比一瓶高的"咕嘟"
+  milk(n) {
+    const f = this.midi(72 + [0, 2, 4, 7, 9, 12][Math.min(n, 5)]);
+    this.tone(f * 0.5, 0.12, { type: 'sine', vol: 0.18, slide: 2 });
+    this.tone(f, 0.18, { type: 'triangle', vol: 0.12, delay: 0.06 });
+  }
+  // 变身：低沉的大猫吼 + 上行琶音
+  roar() {
+    this.tone(160, 0.7, { type: 'sawtooth', vol: 0.1, slide: 0.55 });
+    this.tone(330, 0.5, { type: 'sine', vol: 0.16, slide: 1.5, delay: 0.05 });
+    this.tone(260, 0.6, { type: 'sine', vol: 0.14, slide: 0.6, delay: 0.3 });
+    this.noise(0.5, 0.25, 300);
+    [0, 4, 7, 12, 16, 19].forEach((n, i) => this.tone(this.midi(67 + n), 0.3, { type: 'triangle', vol: 0.1, delay: 0.35 + i * 0.05 }));
+  }
+  shrink() {
+    this.tone(500, 0.3, { type: 'sine', vol: 0.14, slide: 2.2 });
+    this.tone(this.midi(88), 0.2, { type: 'triangle', vol: 0.08, delay: 0.2 });
+  }
+  // 大猫的脚步声
+  stomp() {
+    this.tone(90, 0.22, { type: 'sine', vol: 0.3, slide: 0.5 });
+    this.noise(0.12, 0.18, 220);
+  }
   click() { this.tone(880, 0.06, { type: 'sine', vol: 0.1 }); }
 
   /* ---------- 音乐盒背景音乐 ---------- */

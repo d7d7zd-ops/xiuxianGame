@@ -841,6 +841,12 @@ export class Cat {
       fur.emissive.b += 0.05 * cf;
       this.outlineMat.color.lerp(_c.setHSL((t * 0.8) % 1, 0.9, 0.65), cf);
     }
+    // 大猫变身：金色描边一闪一闪，身上微微发光
+    const gk = s.giant || 0;
+    if (gk > 0.01) {
+      fur.emissive.lerp(_c.setRGB(0.1, 0.06, 0.0), gk * (0.5 + 0.5 * Math.sin(t * 10)));
+      this.outlineMat.color.lerp(_c.set('#ffd24a'), gk);
+    }
     this.tailMat.emissive.copy(fur.emissive);
     this.tailMat.transparent = fur.transparent;
     this.tailMat.opacity = fur.opacity;

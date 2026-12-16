@@ -169,6 +169,28 @@ export class World {
     return e;
   }
 
+  // 牛奶瓶：每喝够一定数量就会变身大猫
+  addMilk(lane, d, y = 0.75) {
+    const obj = this.obtain('milk', () => {
+      const g = new THREE.Group();
+      const inner = instantiate(this.pick.milk, vcBright);
+      inner.scale.setScalar(1.8);
+      g.add(inner);
+      const halo = new THREE.Mesh(this.haloGeo, curve(new THREE.MeshBasicMaterial({ color: '#4fb8ff', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false })));
+      halo.rotation.x = -Math.PI / 2;
+      halo.scale.setScalar(1.05);
+      halo.frustumCulled = false;
+      g.add(halo);
+      g.userData.inner = inner;
+      g.userData.halo = halo;
+      return g;
+    });
+    obj.position.set(LANE_X[lane], y, 0);
+    const e = { kind: 'milk', lane, d, y, obj, alive: true, magnet: false };
+    this.entities.push(e);
+    return e;
+  }
+
   addPower(type, lane, d) {
     const obj = this.obtain('p:' + type, () => {
       if (type === 'bubble') {
@@ -298,6 +320,13 @@ export class World {
         e.obj.rotation.y = Math.sin(t * 2.2 + e.d * 0.7) * 0.55;
         e.obj.rotation.z = Math.sin(t * 6 + e.d) * 0.12;
         e.obj.position.y = e.y + Math.sin(t * 4 + e.d) * 0.08;
+      } else if (e.kind === 'milk') {
+        const inner = e.obj.userData.inner;
+        inner.rotation.y = t * 2.5;
+        inner.rotation.z = Math.sin(t * 5 + e.d) * 0.15;
+        e.obj.position.y = e.y + Math.sin(t * 3.5 + e.d) * 0.1;
+        e.obj.userData.halo.position.y = -e.obj.position.y + 0.04;
+        e.obj.userData.halo.scale.setScalar(1.05 + Math.sin(t * 5 + e.d) * 0.15);
       } else if (e.kind === 'power') {
         const inner = e.obj.userData.inner || e.obj;
         inner.rotation.y = t * 2;
@@ -457,6 +486,11 @@ export class World {
         p.f();
         break;
       }
+    }
+    if (d > 60 && Math.random() < 0.42 && game.giantT <= 0) {
+      const lane = rndi(3);
+      // 偶尔挂在半空，要跳起来才够得着
+      this.addMilk(lane, d + 8 + rnd(0, 3), Math.random() < 0.25 ? 1.8 : 0.75);
     }
     this.spawnCursor += gap;
   }
