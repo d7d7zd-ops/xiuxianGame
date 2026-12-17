@@ -26,7 +26,7 @@ export class UI {
       vignette: $('vignette'), best: $('best'), music: $('btnMusic'), sfx: $('btnSfx'),
       pauseMusic: $('btnPauseMusic'), pauseSfx: $('btnPauseSfx'),
       loading: $('loading'), achToast: $('achToast'), achGrid: $('achGrid'), achSummary: $('achSummary'),
-      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'), shop: $('shop'), dailyPanel: $('dailyPanel'), boardPanel: $('boardPanel'),
+      achCount: $('achCount'), achPanel: $('achPanel'), overAch: $('overAch'), shop: $('shop'), dailyPanel: $('dailyPanel'), boardPanel: $('boardPanel'), codexPanel: $('codexPanel'),
     };
     this.cache = {};
     this.chips = {};
@@ -294,6 +294,105 @@ export class UI {
   }
 }
 
+/* ---------- 里程碑 3：菜谱、Boss、大胃王、图鉴、胃口升级 ---------- */
+UI.prototype.recipeHint = function (text, color) {
+  const el = $('recipeHint');
+  clearTimeout(this.recipeHintTimer);
+  if (!text) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.textContent = text;
+  el.style.setProperty('--rc', color || '#ffb6dc');
+  el.classList.remove('hidden');
+  this.recipeHintTimer = setTimeout(() => el.classList.add('hidden'), 8000);
+};
+
+UI.prototype.recipeBanner = function (r, first) {
+  const el = $('recipeBanner');
+  el.querySelector('small').textContent = first ? '发现新菜谱！' : '菜谱';
+  el.querySelector('b').textContent = r.name;
+  el.querySelector('span').textContent = r.desc;
+  el.style.setProperty('--rc', r.c);
+  el.classList.add('show');
+  clearTimeout(this.recipeBannerTimer);
+  this.recipeBannerTimer = setTimeout(() => el.classList.remove('show'), first ? 2800 : 1600);
+};
+
+// 菜谱形态的倒计时，复用道具条的样式
+UI.prototype.recipeChip = function (r, frac) {
+  if (!this.recipeChipEl) {
+    const d = document.createElement('div');
+    d.className = 'chip hidden';
+    d.innerHTML = '<span></span><i></i>';
+    this.el.powers.prepend(d);
+    this.recipeChipEl = d;
+  }
+  const d = this.recipeChipEl;
+  this.set('rchip', r ? r.id : '', (id) => {
+    d.classList.toggle('hidden', !id);
+    if (r) {
+      d.querySelector('span').textContent = r.name;
+      d.style.setProperty('--c', r.c);
+    }
+  });
+  if (r) this.set('rchipv', Math.round(frac * 50), () => d.style.setProperty('--p', frac * 100 + '%'));
+};
+
+UI.prototype.bossBar = function (name, hp, frac) {
+  const el = $('bossBar');
+  this.set('bossOn', !!name, (on) => el.classList.toggle('hidden', !on));
+  if (!name) return;
+  this.set('bossName', name, (n) => (el.querySelector('b').textContent = n));
+  this.set('bossHp', hp, (h) => el.querySelectorAll('.hp i').forEach((p, i) => p.classList.toggle('off', i >= h)));
+  this.set('bossT', Math.round(frac * 100), (v) => el.querySelector('.time i').style.setProperty('--p', v + '%'));
+};
+
+// 大胃王：距离那一栏显示剩余时间和体重
+UI.prototype.feastTimer = function (sec, jin) {
+  this.set('dist', `${sec}s|${jin}`, () => (this.el.dist.textContent = `剩 ${sec} 秒 · ${jin} 斤`));
+};
+
+UI.prototype.renderCodex = function (codex, recipes, foodNames, bossInfo) {
+  const foods = Object.entries(foodNames);
+  const eatenKinds = foods.filter(([k]) => codex.eaten[k]).length;
+  $('codexSub').textContent = `美食 ${eatenKinds}/${foods.length} · 菜谱 ${codex.discovered}/${recipes.length} · Boss ${Object.keys(codex.bosses).length}/3`;
+  $('codexFoods').innerHTML = foods
+    .map(([k, n]) => `<li class="${codex.eaten[k] ? '' : 'none'}"><b>${codex.eaten[k] || 0}</b>${esc(n)}</li>`)
+    .join('');
+  $('codexRecipes').innerHTML = recipes
+    .map((r) => {
+      const got = codex.recipes[r.id];
+      const a = { c: r.c, glyph: got ? r.name[0] : '？' };
+      return got
+        ? `<li>${badge(a)}<div><b>${esc(r.name)} <small>×${got}</small></b><span>${esc(r.desc)}</span></div></li>`
+        : `<li class="locked">${badge(a, true)}<div><b>？？？</b><span>提示：${esc(r.riddle)}</span></div></li>`;
+    })
+    .join('');
+  $('codexBosses').innerHTML = Object.entries(bossInfo)
+    .map(([k, b]) => {
+      const n = codex.bosses[k] || 0;
+      const a = { c: '#e8508f', glyph: n ? b.name[0] : '？' };
+      return `<li class="${n ? '' : 'locked'}">${badge(a, !n)}<div><b>${n ? esc(b.name) : '？？？'}${n ? ` <small>打败 ${n} 次</small>` : ''}</b><span>${n ? `会${esc(b.attack)}。长成巨猫迎面撞它三次就能打败。` : '在梦境深处等着你'}</span></div></li>`;
+    })
+    .join('');
+};
+
+UI.prototype.renderUpgrades = function (upgrades, defs, shop, maxLevel) {
+  $('wallet').textContent = shop.wallet;
+  $('upgradeList').innerHTML = defs
+    .map((u) => {
+      const lv = upgrades.level(u.id);
+      const price = upgrades.price(u.id);
+      const pips = Array.from({ length: maxLevel }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+      const btn = price === null
+        ? '<button data-ui class="claim got" disabled>满级</button>'
+        : `<button data-ui class="claim ${shop.wallet >= price ? 'ready' : ''}" data-up="${u.id}">${FISH_SVG}${price}</button>`;
+      return `<li>${badge({ c: u.c, glyph: u.icon })}<div><b>${esc(u.name)}</b><span>${esc(u.desc)}${lv ? ` · 现在 ${esc(u.effect(lv))}` : ''}</span><span class="pips">${pips}</span></div>${btn}</li>`;
+    })
+    .join('');
+};
+
 const CHEST_SVG = '<svg viewBox="0 0 48 44" aria-hidden="true"><rect x="4" y="18" width="40" height="22" rx="4" fill="#c97a3a"/><path d="M4 20q0-14 20-14t20 14z" fill="#e0954d"/><rect x="4" y="18" width="40" height="5" fill="#ffcf3a"/><rect x="20" y="16" width="8" height="12" rx="2" fill="#ffcf3a"/><circle cx="24" cy="23" r="2" fill="#b9771b"/></svg>';
 const CHEST_OPEN_SVG = '<svg viewBox="0 0 48 44" aria-hidden="true"><rect x="4" y="20" width="40" height="20" rx="4" fill="#c97a3a"/><path d="M6 16l4-12h28l4 12z" fill="#e0954d"/><ellipse cx="24" cy="20" rx="18" ry="4" fill="#ffe27a"/><circle cx="16" cy="18" r="3" fill="#ffc93c"/><circle cx="30" cy="17" r="3" fill="#ffc93c"/><rect x="4" y="20" width="40" height="5" fill="#ffcf3a"/></svg>';
 const TIER = ['简单', '普通', '困难'];
@@ -333,7 +432,8 @@ UI.prototype.renderBoard = function (entries, skinOf, emptyText) {
       const d = r.at ? new Date(r.at) : null;
       const when = d ? `${d.getMonth() + 1}月${d.getDate()}日` : '';
       const dist = Number(r.dist) || 0;
-      return `<li class="${r.me ? 'me' : ''}"><span class="rk">${i + 1}</span>${skinFace(skinOf(r.skin))}<span class="who"><b>${esc(r.nick || '小猫')}</b><small>${dist} 米 · ${when}</small></span><span class="sc">${Number(r.score) || 0}</span></li>`;
+      const info = r.jin !== undefined ? `${Number(r.jin) || 0} 斤 · 吃了 ${Number(r.eaten) || 0} 个` : `${dist} 米`;
+      return `<li class="${r.me ? 'me' : ''}"><span class="rk">${i + 1}</span>${skinFace(skinOf(r.skin))}<span class="who"><b>${esc(r.nick || '小猫')}</b><small>${info} · ${when}</small></span><span class="sc">${Number(r.score) || 0}</span></li>`;
     })
     .join('');
 };

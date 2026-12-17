@@ -28,6 +28,13 @@ export const ACHIEVEMENTS = [
   { id: 'giant', name: '巨猫出动', desc: '第一次长成巨猫', glyph: '巨', c: '#ffb020', test: (r) => r.giants >= 1 },
   { id: 'monster', name: '怪兽来袭', desc: '第一次变成怪兽猫', glyph: '兽', c: '#ff6b3d', test: (r) => r.monsters >= 1 },
   { id: 'rampage', name: '横冲直撞', desc: '保持大猫以上不掉档，撞飞 12 个障碍', glyph: '轰', c: '#e8508f', test: (r) => r.giantSmashBest >= 12 },
+  { id: 'chef', name: '小小美食家', desc: '发现第一个隐藏菜谱', glyph: '厨', c: '#ffb6dc', test: (r, l) => l.recipes >= 1 },
+  { id: 'chef4', name: '大厨', desc: '发现全部 4 个隐藏菜谱', glyph: '谱', c: '#e8508f', test: (r, l) => l.recipes >= 4 },
+  { id: 'bossCake', name: '蛋糕切切乐', desc: '打败千层蛋糕怪', glyph: '切', c: '#ff8fc7', test: (r) => !!r.bossKills.cake },
+  { id: 'bossPudding', name: '布丁退散', desc: '打败布丁幽灵', glyph: '散', c: '#f6b84a', test: (r) => !!r.bossKills.pudding },
+  { id: 'bossCloud', name: '云开雾散', desc: '打败棉花糖云怪', glyph: '晴', c: '#8fd6ff', test: (r) => !!r.bossKills.cloud },
+  { id: 'bigeater', name: '大胃王', desc: '大胃王挑战里吃到 40 斤', glyph: '胖', c: '#ff9d2e', test: (r) => r.feastJin >= 40 },
+  { id: 'upgrader', name: '胃口无底洞', desc: '任意一项胃口升级到满级', glyph: '胃', c: '#7ee8b0', test: (r, l) => !!l.upgradeMax },
   { id: 'fashion', name: '时尚喵', desc: '在皮肤商店解锁第一款新皮肤', glyph: '衣', c: '#a46bff', test: (r, l) => l.skins >= 2 },
   { id: 'wardrobe', name: '衣橱满满', desc: '解锁全部 8 款皮肤', glyph: '橱', c: '#ff7fb6', test: (r, l) => l.skins >= 8 },
   { id: 'score5k', name: '梦境之星', desc: '单局得分超过 5000', glyph: '星', c: '#ffcf3a', test: (r) => r.score >= 5000 },
@@ -50,7 +57,7 @@ function save(key, v) {
 export function newRun() {
   return {
     over: false, dist: 0, fish: 0, score: 0, jumps: 0, slides: 0, doubleJumps: 0,
-    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, forms: 0, snowBest: 0, quakeHits: 0, guardians: 0, decor: 0, snacks: 0, maxTier: 0, monsters: 0, burpClear: 0, burpBest: 0, holes: 0, gates: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
+    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, recipes: 0, bossMet: 0, bosses: 0, bossKills: {}, feastJin: 0, forms: 0, snowBest: 0, quakeHits: 0, guardians: 0, decor: 0, snacks: 0, maxTier: 0, monsters: 0, burpClear: 0, burpBest: 0, holes: 0, gates: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
     combo: 0, maxCombo: 0, cleanFrom: 0, cleanBest: 0, themes: new Set([0]),
   };
 }

@@ -21,8 +21,9 @@ export function cleanNick(s) {
 
 /* ---------------- 本机榜：保存最好的 10 局 ---------------- */
 export class LocalBoard {
-  constructor() {
-    this.list = load('dk_board', []);
+  constructor(key = 'dk_board') {
+    this.key = key;
+    this.list = load(key, []);
     this.nick = cleanNick(load('dk_nick', '')) || '小猫' + (100 + Math.floor(Math.random() * 900));
     save('dk_nick', this.nick);
   }
@@ -44,7 +45,7 @@ export class LocalBoard {
     else this.list.push(rec);
     this.list.sort((a, b) => b.score - a.score);
     this.list = this.list.slice(0, 10);
-    save('dk_board', this.list);
+    save(this.key, this.list);
     return this.list.findIndex((r) => r.id === rec.id) + 1;
   }
 }
@@ -54,7 +55,9 @@ export class LocalBoard {
  * 能否写入取决于分享权限：参与者（Contributor）及以上可以上榜，仅查看者只能看。
  */
 export class OnlineBoard {
-  constructor() {
+  // path：scores 普通排行榜 / feast 大胃王
+  constructor(path = 'scores') {
+    this.path = path;
     this.state = 'idle'; // idle | connecting | ready | unavailable
     this.readonly = false;
     this.my = null; // 自己在线上的最好记录
@@ -89,7 +92,7 @@ export class OnlineBoard {
         this.uid = r.id;
         this.state = 'ready';
         try {
-          const snap = await this.db.doc('scores/' + this.uid).get();
+          const snap = await this.db.doc(this.path + '/' + this.uid).get();
           this.my = snap.exists ? { ...snap.data() } : null;
         } catch (e) {
           this.my = null;
@@ -105,7 +108,7 @@ export class OnlineBoard {
 
   async top(n = 30) {
     if (!(await this.connect())) return null;
-    const snap = await this.db.collection('scores').orderBy('score', 'desc').limit(n).get();
+    const snap = await this.db.collection(this.path).orderBy('score', 'desc').limit(n).get();
     return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
   }
 
@@ -117,9 +120,13 @@ export class OnlineBoard {
       if (this.my.nick !== entry.nick) await this.rename(entry.nick);
       return 'kept';
     }
-    const body = { nick: entry.nick, score: entry.score, dist: entry.dist, skin: entry.skin, at: Date.now() };
+    const body = { nick: entry.nick, score: entry.score, dist: entry.dist || 0, skin: entry.skin, at: Date.now() };
+    if (entry.jin !== undefined) {
+      body.jin = entry.jin;
+      body.eaten = entry.eaten;
+    }
     try {
-      await this.db.doc('scores/' + this.uid).set(body);
+      await this.db.doc(this.path + '/' + this.uid).set(body);
       this.my = body;
       return 'saved';
     } catch (e) {
@@ -131,7 +138,7 @@ export class OnlineBoard {
   async rename(nick) {
     if (!this.my || this.readonly || this.state !== 'ready' || this.my.nick === nick) return;
     try {
-      await this.db.doc('scores/' + this.uid).update({ nick });
+      await this.db.doc(this.path + '/' + this.uid).update({ nick });
       this.my = { ...this.my, nick };
     } catch (e) {
       if (e && e.code === 'invalid_argument') this.readonly = true;

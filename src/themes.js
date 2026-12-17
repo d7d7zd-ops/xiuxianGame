@@ -434,6 +434,113 @@ export function buildGuardian(theme) {
   return makeProp(lit, glow);
 }
 
+/* ---------------- 甜点 Boss ----------------
+ * 每个 Boss 由 3 层组成（从下到上），每被巨猫撞一次，最上面的一层飞走，3 次打败。
+ * 脸在最下面一层的正面（+z，朝着小猫）。
+ */
+function bossFace(y, z, w = 0.5) {
+  return [
+    { g: G.sphere, c: '#ffffff', p: [-w, y, z], s: [0.22, 0.26, 0.06] },
+    { g: G.sphere, c: '#ffffff', p: [w, y, z], s: [0.22, 0.26, 0.06] },
+    { g: G.sphere, c: '#2b1d3a', p: [-w + 0.03, y - 0.03, z + 0.05], s: [0.12, 0.16, 0.04] },
+    { g: G.sphere, c: '#2b1d3a', p: [w - 0.03, y - 0.03, z + 0.05], s: [0.12, 0.16, 0.04] },
+    { g: G.sphere, c: '#ffffff', p: [-w - 0.02, y + 0.04, z + 0.08], s: 0.04 },
+    { g: G.sphere, c: '#ffffff', p: [w - 0.06, y + 0.04, z + 0.08], s: 0.04 },
+    // 坏坏的眉毛
+    { g: G.box, c: '#2b1d3a', p: [-w, y + 0.32, z + 0.02], r: [0, 0, -0.35], s: [0.36, 0.07, 0.04] },
+    { g: G.box, c: '#2b1d3a', p: [w, y + 0.32, z + 0.02], r: [0, 0, 0.35], s: [0.36, 0.07, 0.04] },
+    // 大嘴
+    { g: G.sphere, c: '#6b2140', p: [0, y - 0.45, z], s: [0.36, 0.18, 0.05] },
+    { g: G.box, c: '#ffffff', p: [-0.12, y - 0.36, z + 0.03], s: [0.1, 0.08, 0.02] },
+    { g: G.box, c: '#ffffff', p: [0.12, y - 0.36, z + 0.03], s: [0.1, 0.08, 0.02] },
+  ];
+}
+
+export const BOSS_INFO = {
+  cake: { name: '千层蛋糕怪', theme: 'candy', attack: '扔糖球' },
+  pudding: { name: '布丁幽灵', theme: 'forest', attack: '留下黏黏的布丁' },
+  cloud: { name: '棉花糖云怪', theme: 'cloud', attack: '丢下云团' },
+};
+
+export function buildBoss(type) {
+  if (type === 'cake') {
+    const L0 = [
+      ...candyCane(1.3, '#ff4f7b').map((p) => ({ ...p, p: [p.p[0] - 0.7, p.p[1], p.p[2]] })),
+      ...candyCane(1.3, '#ff4f7b').map((p) => ({ ...p, p: [-p.p[0] + 0.7, p.p[1], p.p[2]], r: [0, Math.PI, 0] })),
+      { g: G.cyl, c: '#fff6ea', p: [0, 1.85, 0], s: [1.6, 1.1, 1.5] },
+      { g: G.cyl, c: '#ff8fc7', p: [0, 2.42, 0], s: [1.65, 0.14, 1.55] },
+    ];
+    const L1 = [
+      { g: G.cyl, c: '#ffe0a8', p: [0, 2.95, 0], s: [1.2, 0.9, 1.1] },
+      { g: G.cyl, c: '#8a5236', p: [0, 3.42, 0], s: [1.24, 0.12, 1.14] },
+    ];
+    const L2 = [
+      { g: G.cyl, c: '#fff6ea', p: [0, 3.85, 0], s: [0.85, 0.75, 0.8] },
+      { g: G.cyl, c: '#ff8fc7', p: [0, 4.25, 0], s: [0.88, 0.1, 0.82] },
+      { g: G.sphere, c: '#ff3d5e', p: [0, 4.5, 0], s: 0.25 },
+    ];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      L1.push({ g: G.sphere, c: '#ff3d5e', p: [Math.cos(a) * 1.0, 3.5, Math.sin(a) * 0.95], s: 0.15 });
+    }
+    return { layers: [makeProp(L0, bossFace(1.9, 1.5)), makeProp(L1), makeProp(L2, [{ g: G.sphere, c: '#ffe066', p: [0.3, 4.75, 0], s: [0.07, 0.12, 0.07] }])], float: 0 };
+  }
+  if (type === 'pudding') {
+    const glow0 = [];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      glow0.push({ g: G.sphere, c: '#e6dcff', p: [Math.cos(a) * 1.2, 0.6, Math.sin(a) * 1.0], s: 0.42 });
+    }
+    glow0.push({ g: G.cyl, c: '#e6dcff', p: [0, 1.2, 0], s: [1.35, 1.2, 1.2] });
+    const L0 = makeProp([], [...glow0, ...bossFace(1.4, 1.22, 0.45)]);
+    const L1 = makeProp([{ g: G.cyl, c: '#f6d58a', p: [0, 2.35, 0], s: [1.25, 1.1, 1.1] }], [{ g: G.sphere, c: '#62f5ff', p: [-0.9, 2.2, 0.7], s: 0.1 }, { g: G.sphere, c: '#62f5ff', p: [0.9, 2.5, 0.7], s: 0.1 }]);
+    const L2 = makeProp([
+      { g: G.cyl, c: '#9a5a2a', p: [0, 3.0, 0], s: [1.15, 0.25, 1.05] },
+      { g: G.sphere, c: '#fffaf0', p: [0, 3.25, 0], s: [0.55, 0.3, 0.5] },
+      { g: G.sphere, c: '#ff3d5e', p: [0, 3.6, 0], s: 0.2 },
+    ]);
+    return { layers: [L0, L1, L2], float: 0.4 };
+  }
+  // 棉花糖云怪
+  const puff = (list, c) => list.map(([x, y, z, r]) => ({ g: G.sphere, c, p: [x, y, z], s: r }));
+  const L0 = makeProp(puff([[0, 1.3, 0, 1.2], [-1.1, 1.1, 0, 0.9], [1.1, 1.1, 0, 0.9], [0, 0.6, 0.4, 0.8]], '#ffffff'), bossFace(1.4, 1.15));
+  const L1 = makeProp(puff([[-0.8, 2.2, -0.1, 0.75], [0.8, 2.2, -0.1, 0.75], [0, 2.35, 0.1, 0.8]], '#ffd6ea'));
+  const L2 = makeProp(puff([[0, 3.0, 0, 0.65], [-0.5, 2.9, 0, 0.45], [0.5, 2.9, 0, 0.45]], '#e9dcff'), [
+    { g: G.octa, c: '#ffe066', p: [0.9, 3.2, 0.3], r: [0, 0, 0.5], s: [0.12, 0.45, 0.06] },
+  ]);
+  return { layers: [L0, L1, L2], float: 0.8 };
+}
+
+// 布丁幽灵留下的黏黏布丁：踩到会减速，不扣血
+OBSTACLE_BOX.goo = { hw: 0.9, hd: 0.9, y0: -1, y1: 0.15, goo: true };
+export function buildGoo() {
+  const glow = [];
+  for (let i = 0; i < 5; i++) glow.push({ g: G.hemi, c: '#ffe7a8', p: [rnd(-0.5, 0.5), 0.02, rnd(-0.5, 0.5)], s: rnd(0.06, 0.12) });
+  return makeProp([
+    { g: G.cyl, c: '#d39a4a', p: [0, 0.02, 0], s: [0.9, 0.04, 0.85] },
+    { g: G.cyl, c: '#9a5a2a', p: [0.2, 0.04, 0.1], s: [0.5, 0.04, 0.4] },
+  ], glow);
+}
+
+// 怪兽猫出现时，路边逃跑的糖果小人
+export function buildNpc(theme, i) {
+  const c = [
+    { candy: '#ff8fc7', forest: '#7ee8b0', cloud: '#ffffff' },
+    { candy: '#8fd6ff', forest: '#ff9fe8', cloud: '#ffd6ea' },
+    { candy: '#ffd66b', forest: '#c9b8ff', cloud: '#bfe8ff' },
+  ][i % 3][theme];
+  return makeProp([
+    { g: G.hemi, c, p: [0, 0.18, 0], s: [0.32, 0.5, 0.32] },
+    { g: G.sphere, c: '#3b2a55', p: [-0.12, 0.08, 0], s: [0.07, 0.1, 0.07] },
+    { g: G.sphere, c: '#3b2a55', p: [0.12, 0.08, 0], s: [0.07, 0.1, 0.07] },
+  ], [
+    { g: G.sphere, c: '#2b1d3a', p: [-0.1, 0.45, 0.27], s: [0.04, 0.06, 0.02] },
+    { g: G.sphere, c: '#2b1d3a', p: [0.1, 0.45, 0.27], s: [0.04, 0.06, 0.02] },
+    // 惊吓的 O 型嘴
+    { g: G.torus, c: '#2b1d3a', p: [0, 0.32, 0.28], s: [0.04, 0.05, 0.05] },
+  ]);
+}
+
 // 猫洞：一串小拱门组成的通道，只有小猫、圆猫钻得进去
 export const HOLE_LEN = 12;
 OBSTACLE_BOX.hole = { hw: 0.9, hd: 0.4, y0: 0, y1: 1.8 };

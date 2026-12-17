@@ -4,6 +4,7 @@ import { curve, gradientMap, instantiate, vcBright, vcGlow } from './materials.j
 import {
   THEMES, THEME_LEN, themeIndexAt, makeTextures, buildDecorLibrary, pickDecor,
   buildObstacleLibrary, buildPickups, buildPortal, OBSTACLE_BOX, buildGate, buildHole, HOLE_LEN, buildGuardian,
+  buildGoo, buildNpc,
 } from './themes.js';
 
 export const LANE_X = [-2.2, 0, 2.2];
@@ -47,6 +48,10 @@ export class World {
     this.gateTpl = buildGate();
     this.holeTpl = { candy: buildHole('candy'), forest: buildHole('forest'), cloud: buildHole('cloud') };
     this.guardTpl = { candy: buildGuardian('candy'), forest: buildGuardian('forest'), cloud: buildGuardian('cloud') };
+    this.gooTpl = buildGoo();
+    this.npcTpl = {};
+    for (const th of ['candy', 'forest', 'cloud']) this.npcTpl[th] = [0, 1, 2].map((i) => buildNpc(th, i));
+    this.npcs = [];
     this.doorGeo = new THREE.PlaneGeometry(1.84, 2.5);
     this.doorTex = { 2: this.makeDoorTex(2), 3: this.makeDoorTex(3) };
     this.fishOutlineMat = curve(new THREE.MeshBasicMaterial({ color: '#fff6d2', side: THREE.BackSide }));
@@ -156,6 +161,8 @@ export class World {
   reset(start = 0) {
     // 清空所有实体
     if (this.entities) for (const e of this.entities) this.release(e.obj);
+    if (this.npcs) for (const n of this.npcs) this.release(n.obj);
+    this.npcs = [];
     if (this.decor) for (const d of this.decor) this.release(d.obj);
     this.entities = [];
     this.decor = [];
@@ -282,6 +289,44 @@ export class World {
     const e = { kind: 'obs', type: 'gate', req, lane, d, x: LANE_X[lane], y: 0, obj, box: OBSTACLE_BOX.gate, alive: true };
     this.entities.push(e);
     return e;
+  }
+
+  // 布丁幽灵留下的黏黏布丁
+  addGoo(lane, d) {
+    const obj = this.obtain('goo', () => instantiate(this.gooTpl));
+    obj.position.set(LANE_X[lane], 0, 0);
+    obj.rotation.set(0, Math.random() * 3, 0);
+    obj.scale.setScalar(1);
+    const e = { kind: 'obs', type: 'goo', lane, d, x: LANE_X[lane], y: 0, obj, box: OBSTACLE_BOX.goo, alive: true };
+    this.entities.push(e);
+    return e;
+  }
+
+  // 怪兽猫来了：路边的糖果小人吓得往两边跑
+  spawnNpc(runDist) {
+    if (this.npcs.length > 14) return;
+    const th = THEMES[themeIndexAt(runDist + 25)].id;
+    const vi = rndi(3);
+    const obj = this.obtain(`npc:${th}:${vi}`, () => instantiate(this.npcTpl[th][vi]));
+    const side = Math.random() < 0.5 ? -1 : 1;
+    obj.position.set(side * rnd(4.2, 6.5), 0, 0);
+    obj.rotation.set(0, side * 1.2, 0);
+    obj.scale.setScalar(rnd(1.1, 1.6));
+    this.npcs.push({ obj, d: runDist + rnd(18, 32), side, seed: Math.random() * 10 });
+  }
+
+  updateNpcs(runDist, dt, t) {
+    for (let i = this.npcs.length - 1; i >= 0; i--) {
+      const n = this.npcs[i];
+      if (n.d < runDist - 8 || Math.abs(n.obj.position.x) > 30) {
+        this.release(n.obj);
+        this.npcs.splice(i, 1);
+        continue;
+      }
+      n.obj.position.x += n.side * 7 * dt;
+      n.obj.position.z = runDist - n.d;
+      n.obj.position.y = Math.abs(Math.sin(t * 14 + n.seed)) * 0.35;
+    }
   }
 
   // 甜点守卫：彩虹门前 10 米，横跨三条跑道
@@ -463,6 +508,11 @@ export class World {
       }
       if (e.kind === 'obs') {
         this.animateObstacle(e, z, dt, t, runDist);
+        if (e.drop > 0) {
+          // 从天上掉下来的云团
+          e.drop = Math.max(0, e.drop - dt * 12);
+          e.obj.position.y = e.drop;
+        }
         // 障碍物越过小猫后沉入地面，避免挡住镜头
         const zs = z - (e.len || 0);
         // 大家伙（甜点守卫）沉得更快，免得挡住镜头
@@ -549,7 +599,7 @@ export class World {
     }
 
     // 新手引导：首次游玩时按顺序教学
-    if (game.tutorial && d < 200) {
+    if (game.tutorial && d < 200 && game.mode !== 'feast') {
       this.rowFood = 'fish';
       this.tutorialRow(d, th);
       return;
@@ -558,6 +608,32 @@ export class World {
     const lanes = [0, 1, 2];
     const others = (l) => lanes.filter((x) => x !== l);
     const local = d % 500;
+
+    // 大胃王挑战：美食翻倍，障碍很少（撞到只减速）
+    if (game.mode === 'feast') {
+      this.rowFood = 'snack';
+      const n = Math.random() < 0.5 ? 3 : 2;
+      for (const l of [...lanes].sort(() => Math.random() - 0.5).slice(0, n)) this.trail(l, d - 8, 6);
+      if (Math.random() < 0.5) this.addFood('milk', rndi(3), d + 6, Math.random() < 0.3 ? 1.8 : 0.75);
+      if (Math.random() < 0.15) this.addFood('cake', rndi(3), d + 3, 1.6);
+      if (Math.random() < 0.12) this.addPower(pick(FORMS), rndi(3), d + 9);
+      if (Math.random() < 0.5) this.addObstacle(pick(['low', 'block']), rndi(3), d + 1, th);
+      this.spawnCursor += gapFor(4);
+      return;
+    }
+
+    // Boss 场景：Boss 自己负责攻击，这里只放美食（打败得早，剩下的就是一场美食雨）
+    if (game.isBossScene(d)) {
+      this.rowFood = 'snack';
+      const ls = [...lanes].sort(() => Math.random() - 0.5);
+      this.trail(ls[0], d - 6, 5);
+      if (Math.random() < 0.6) this.trail(ls[1], d - 4, 4);
+      if (Math.random() < 0.4) this.addFood('milk', ls[2], d + 4, 0.75);
+      if (Math.random() < 0.12) this.addFood('cake', rndi(3), d + 2, 1.6);
+      if (Math.random() < 0.1) this.addPower(pick(FORMS), ls[2], d + 8);
+      this.spawnCursor += gapFor(4);
+      return;
+    }
 
     // 盛宴段（每个梦境 395–478 米）：美食风暴 + 整排障碍墙，冲怪兽猫的高潮
     if (local >= 395 && local < 478) {
@@ -772,6 +848,13 @@ export class World {
   fishRain(d0, rows = 10) {
     for (let i = 0; i < rows; i++) {
       for (const lane of [0, 1, 2]) this.addFish(lane, d0 + i * 2.2, 0.6 + (i % 2) * 0.25);
+    }
+  }
+
+  // 美食雨：前方三条跑道铺满点心
+  snackRain(d0, rows = 8) {
+    for (let i = 0; i < rows; i++) {
+      for (const lane of [0, 1, 2]) this.addFood('snack', lane, d0 + i * 2.4, 0.75 + (i % 2) * 0.3);
     }
   }
 

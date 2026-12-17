@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>梦游小黑猫</title>
-  <meta name="claude:search" content="梦游小黑猫是一款手机竖屏 3D 跑酷小游戏，玩家用滑动手势控制一只戴红项圈的黑色小猫在糖果王国、月光蘑菇林、云端天空城三个童话场景里奔跑。上滑跳跃、下滑钻过、左右滑换道，边跑边吃美食一档档长大成怪兽猫、撞飞障碍，双击屏幕打嗝放出冲击波，吃棉花糖、冰淇淋、辣椒、果冻、鱼罐头会变成气球猫、雪球猫、喷火猫、弹弹猫、吸吸猫。类似无尽跑酷游戏，画面是粉彩卡通风格。" />
+  <meta name="claude:search" content="梦游小黑猫是一款手机竖屏 3D 跑酷小游戏，玩家用滑动手势控制一只戴红项圈的黑色小猫在糖果王国、月光蘑菇林、云端天空城三个童话场景里奔跑。上滑跳跃、下滑钻过、左右滑换道，边跑边吃美食一档档长大成怪兽猫、撞飞障碍，双击屏幕打嗝放出冲击波，吃棉花糖、冰淇淋、辣椒、果冻、鱼罐头会变成气球猫、雪球猫、喷火猫、弹弹猫、吸吸猫，还有隐藏菜谱、甜点 Boss 和 60 秒大胃王挑战。类似无尽跑酷游戏，画面是粉彩卡通风格。" />
   <meta name="theme-color" content="#ff9fd8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -45,6 +45,8 @@
         <b class="tname">小猫</b>
       </div>
       <div id="powers"></div>
+      <div id="recipeHint" class="recipe-hint hidden"></div>
+      <div id="bossBar" class="boss-bar hidden"><b></b><span class="hp"><i></i><i></i><i></i></span><span class="time"><i></i></span></div>
       <button data-ui id="btnSkill" aria-label="打嗝">
         <span class="ring"></span>
         <svg class="ico" viewBox="0 0 64 64" aria-hidden="true">
@@ -62,6 +64,7 @@
     <div id="banner"><small>进入梦境</small><b></b><span></span></div>
     <div id="pops"></div>
     <div id="achToast" role="status" aria-live="polite"></div>
+    <div id="recipeBanner" class="recipe-banner"><small></small><b></b><span></span></div>
 
     <!-- 主菜单 -->
     <section id="menu" class="overlay">
@@ -72,11 +75,13 @@
       </header>
       <div class="menu-bottom">
         <button data-ui id="btnStart" class="big">开始奔跑</button>
-        <button data-ui id="btnShop" class="shop-btn">皮肤商店<span class="wallet-mini"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/><circle cx="9.5" cy="11.2" r="1.6" fill="#2b1d3a"/></svg><b id="menuWallet">0</b></span></button>
+        <button data-ui id="btnFeast" class="feast-btn">大胃王挑战 · 60 秒</button>
+        <button data-ui id="btnShop" class="shop-btn">小猫商店<span class="wallet-mini"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/><circle cx="9.5" cy="11.2" r="1.6" fill="#2b1d3a"/></svg><b id="menuWallet">0</b></span></button>
         <nav class="menu-grid" aria-label="更多">
           <button data-ui id="btnDaily" class="tile"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="7" width="22" height="20" rx="4" fill="#ff9cc8"/><rect x="5" y="7" width="22" height="7" rx="3" fill="#e8508f"/><path d="M11 4v6M21 4v6" stroke="#3b2a55" stroke-width="2.4" stroke-linecap="round"/><path d="M11 20l3 3 7-7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>每日任务</span><i id="dailyDot" class="dot hidden"></i></button>
           <button data-ui id="btnBoard" class="tile"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5h14v8a7 7 0 0 1-14 0z" fill="#ffcf3a"/><path d="M9 8H5a4 4 0 0 0 5 6M23 8h4a4 4 0 0 1-5 6" fill="none" stroke="#f0a81c" stroke-width="2.2"/><rect x="14" y="19" width="4" height="5" fill="#f0a81c"/><rect x="9" y="24" width="14" height="4" rx="1.5" fill="#b9771b"/><path d="M16 8l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z" fill="#fff"/></svg><span>排行榜</span></button>
           <button data-ui id="btnAch" class="tile"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 3h12l-3 8h-6z" fill="#6cc6ff"/><circle cx="16" cy="19" r="9" fill="#a88bff"/><circle cx="16" cy="19" r="6" fill="#c9b8ff"/><path d="M16 15l1.3 2.6 2.8.4-2 2 .5 2.8-2.6-1.4-2.6 1.4.5-2.8-2-2 2.8-.4z" fill="#fff"/></svg><span>成就 <b id="achCount">0/0</b></span></button>
+          <button data-ui id="btnCodex" class="tile"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="4" width="20" height="24" rx="3" fill="#ffb6dc"/><rect x="9" y="7" width="14" height="10" rx="2" fill="#fff"/><circle cx="16" cy="12" r="3.2" fill="#ffd24a"/><path d="M10 21h12M10 24h8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><span>图鉴</span></button>
           <button data-ui id="btnHelp" class="tile"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 7q5-3 11 0v20q-6-3-11 0z" fill="#7ee8b0"/><path d="M27 7q-5-3-11 0v20q6-3 11 0z" fill="#4fc98a"/><path d="M8 12h5M8 16h5M19 12h5M19 16h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><span>玩法</span></button>
         </nav>
       </div>
@@ -111,10 +116,14 @@
           <li><b class="c-side">侧面轻碰</b>换道时擦到大障碍的侧面不会受伤，小猫会自动弹回原跑道。</li>
           <li><b class="c-bell">金铃铛</b>10 秒内每条小鱼干算两条。</li>
           <li><b class="c-box">纸箱护盾</b>猫猫最爱的纸箱，能替你挡下一次碰撞。</li>
+          <li><b class="c-ach">隐藏菜谱</b>8 秒内先后吃到两种食材会触发隐藏形态，比如冰淇淋 + 牛奶 = 奶昔巨浪。一共 4 个，第一次触发前只在"图鉴"里留下谜语；发现过的菜谱，吃到第一种食材时会提示下一种。</li>
+          <li><b class="c-portal">甜点 Boss</b>每隔几个梦境会遇到一个甜点 Boss：它在前面倒着跑并不停扔东西，隔一会儿会冲过来——长成巨猫迎面撞上去算一击，撞 3 下就能打败；太小就快换道躲开。30 秒没打败它会自己溜走。</li>
+          <li><b class="c-bell">大胃王挑战</b>主页的金色按钮：60 秒里美食翻倍，撞到障碍只减速，比谁吃得最胖，有单独的大胃王排行榜。</li>
+          <li><b class="c-skin">胃口升级</b>在小猫商店里用小鱼干升级：消化更慢、开局自带零食、形态更久、打嗝更远。</li>
           <li><b class="c-daily">每日任务</b>每天 0 点刷新 3 个任务（简单、普通、困难各一个），完成后领小鱼干；三个都领完还能开宝箱。</li>
           <li><b class="c-board">排行榜</b>本机榜记录你最好的 10 局；在线榜在分享出去的网页版里可用，大家比拼各自的最高分。</li>
-          <li><b class="c-ach">成就</b>一共 27 个成就，在主页"成就"里查看进度。</li>
-          <li><b class="c-skin">皮肤商店</b>每局收集的小鱼干会存进钱包，在主页"皮肤商店"里解锁 7 款新皮肤，可以先试穿再购买。</li>
+          <li><b class="c-ach">成就</b>一共 34 个成就，在主页"成就"里查看进度。</li>
+          <li><b class="c-skin">皮肤商店</b>每局收集的小鱼干会存进钱包，在主页"小猫商店"里解锁 7 款新皮肤（变大后每款样子不同：橘猫更圆，王冠和魔法帽会跟着变大），可以先试穿再购买。</li>
           <li><b class="c-obs">各种障碍</b>矮墙和坑要跳过，横杆要钻过，大礼盒要绕开；迎面滚来的球可以跳过也可以换道；晃来晃去的小家伙只在两条跑道之间游走，第三条路最安全。</li>
           <li><b class="c-audio">声音</b>主页右上角和暂停菜单里可以分别开关背景音乐和音效（电脑上按 M 切换音乐）。</li>
         </ul>
@@ -126,14 +135,21 @@
     <section id="shop" class="overlay hidden">
       <header class="shop-top">
         <button data-ui id="btnShopBack" class="iconbtn" aria-label="返回主页"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="#3b2a55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <h2>皮肤商店</h2>
+        <h2>小猫商店</h2>
         <div class="wallet" aria-label="小鱼干钱包"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="M3 13C4 5 14 2 24 6c3 1.5 5 3.5 7 5l9-7q2 4-3 9 5 5 3 9l-9-7c-2 1.5-4 3.5-7 5-10 4-20 1-21-7z" fill="#ffc93c" stroke="#c2571a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.7" fill="#fff"/><circle cx="9.5" cy="11.2" r="1.6" fill="#2b1d3a"/></svg><b id="wallet">0</b></div>
       </header>
       <div class="shop-panel" data-ui>
+        <div class="tabs shop-tabs" role="tablist">
+          <button data-ui id="tabSkins" class="tab on" role="tab" aria-selected="true">皮肤</button>
+          <button data-ui id="tabUpgrades" class="tab" role="tab" aria-selected="false">胃口升级</button>
+        </div>
+        <div id="upgradePane" class="upgrade-pane hidden" data-scroll><ul id="upgradeList" class="upgrade-list"></ul><p class="shop-tip">升级永久有效，每项最多 5 级</p></div>
+        <div id="skinPane">
         <div class="shop-info"><b id="skinName"></b><span id="skinDesc"></span></div>
         <div id="skinList" class="skin-list" data-scroll role="listbox" aria-label="皮肤"></div>
         <button data-ui id="btnSkinAction" class="big">使用中</button>
         <p class="shop-tip">每局跑完，收集的小鱼干会存进钱包</p>
+        </div>
       </div>
     </section>
 
@@ -160,11 +176,27 @@
         <div class="tabs" role="tablist">
           <button data-ui id="tabLocal" class="tab on" role="tab" aria-selected="true">本机榜</button>
           <button data-ui id="tabOnline" class="tab" role="tab" aria-selected="false">在线榜</button>
+          <button data-ui id="tabFeast" class="tab" role="tab" aria-selected="false">大胃王</button>
         </div>
         <p id="boardNote" class="board-note"></p>
         <ol id="boardList" class="board-list"></ol>
         <claude-share class="share-tag" hidden><button data-ui class="ghost">邀请朋友来比一比</button></claude-share>
         <button data-ui id="btnBoardClose" class="big">返回</button>
+      </div>
+    </section>
+
+    <!-- 美食图鉴 -->
+    <section id="codexPanel" class="overlay dim hidden">
+      <div class="card wide" data-scroll>
+        <h2>美食图鉴</h2>
+        <p class="sub" id="codexSub"></p>
+        <h3 class="codex-h">吃过的美食</h3>
+        <ul id="codexFoods" class="codex-foods"></ul>
+        <h3 class="codex-h">隐藏菜谱 <small>8 秒内先后吃到两种食材</small></h3>
+        <ul id="codexRecipes" class="codex-recipes"></ul>
+        <h3 class="codex-h">甜点 Boss</h3>
+        <ul id="codexBosses" class="codex-recipes"></ul>
+        <button data-ui id="btnCodexClose" class="big">返回</button>
       </div>
     </section>
 
@@ -197,9 +229,9 @@
         <h2 id="overTitle">小猫睡着啦</h2>
         <div class="newbest hidden" id="newBest">新纪录！</div>
         <div class="stats">
-          <div><span>得分</span><b id="oScore">0</b></div>
-          <div><span>距离</span><b id="oDist">0</b></div>
-          <div><span>小鱼干</span><b id="oFish">0</b></div>
+          <div><span id="oL1">得分</span><b id="oScore">0</b></div>
+          <div><span id="oL2">距离</span><b id="oDist">0</b></div>
+          <div><span id="oL3">小鱼干</span><b id="oFish">0</b></div>
         </div>
         <p class="bestline">最高分 <b id="oBest">0</b></p>
         <p id="oBank" class="bank"></p>

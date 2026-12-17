@@ -236,6 +236,30 @@ export class Sound {
     this.tone(180, 0.35, { type: 'sine', vol: 0.25, slide: 2.8 });
     this.tone(90, 0.2, { type: 'sine', vol: 0.2, slide: 0.5 });
   }
+  // 菜谱：第一次发现时更隆重
+  recipe(first) {
+    const notes = first ? [0, 4, 7, 12, 16, 19, 24] : [0, 7, 12, 16];
+    notes.forEach((n, i) => this.tone(this.midi(72 + n), 0.3, { type: 'triangle', vol: 0.14, delay: i * 0.06 }));
+    this.tone(this.midi(48), 0.8, { type: 'sine', vol: 0.18, slide: 1.5 });
+  }
+  bossAppear() {
+    [0, -1, -5, -7].forEach((n, i) => this.tone(this.midi(55 + n), 0.4, { type: 'sawtooth', vol: 0.07, delay: i * 0.18 }));
+    this.tone(70, 1.0, { type: 'sine', vol: 0.3, slide: 0.6 });
+    this.noise(0.8, 0.2, 200);
+  }
+  bossWarn() {
+    this.tone(880, 0.12, { type: 'square', vol: 0.06 });
+    this.tone(880, 0.12, { type: 'square', vol: 0.06, delay: 0.18 });
+  }
+  bossHit() {
+    this.tone(60, 0.5, { type: 'sine', vol: 0.4, slide: 0.5 });
+    this.noise(0.4, 0.35, 500);
+    [12, 16, 19].forEach((n, i) => this.tone(this.midi(76 + n), 0.2, { type: 'triangle', vol: 0.1, delay: 0.1 + i * 0.05 }));
+  }
+  bossDefeat() {
+    this.noise(0.8, 0.4, 400);
+    [0, 4, 7, 12, 7, 12, 16, 19, 24].forEach((n, i) => this.tone(this.midi(67 + n), 0.3, { type: 'triangle', vol: 0.13, delay: 0.2 + i * 0.09 }));
+  }
   click() { this.tone(880, 0.06, { type: 'sine', vol: 0.1 }); }
 
   /* ---------- 音乐盒背景音乐 ---------- */

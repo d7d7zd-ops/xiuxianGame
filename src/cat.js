@@ -428,6 +428,7 @@ export class Cat {
     // 领结（燕尾服）
     const tie = bow.clone();
     tie.scale.setScalar(0.9);
+    tie.userData.baseScale = 0.9;
     tie.position.set(0, 0.06, -0.27);
     tie.rotation.set(0.5, 0, 0);
     this.chest.add(tie);
@@ -829,6 +830,16 @@ export class Cat {
       this.halo.position.y = 0.55 + Math.sin(t * 3) * 0.04;
       this.wings.scale.setScalar(s.wingsFade ?? 1);
     }
+
+    // 皮肤变大后的样子：越大越圆、配饰跟着变大
+    const tk = s.tierK || 0;
+    const grow = (this.skin && this.skin.grow) || { round: 0.3, acc: 0 };
+    const roundK = 1 + grow.round * 0.07 * tk;
+    this.chest.scale.x = roundK;
+    this.hips.scale.x = roundK * 1.05;
+    this.chest.scale.z = 1 + grow.round * 0.04 * tk;
+    const accK = 1 + grow.acc * 0.1 * tk;
+    for (const list of Object.values(this.acc)) for (const m of list) m.scale.setScalar(accK * (m.userData.baseScale || 1));
 
     // 纸箱护盾
     this.shieldRing.visible = !!s.shield && !s.dead;

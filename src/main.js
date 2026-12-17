@@ -1,7 +1,7 @@
 // 梦游小黑猫 —— 主循环与玩法逻辑
 import * as THREE from 'three';
 import { curveUniforms, instantiate, vcBright, curve, gradientMap } from './materials.js';
-import { THEMES, THEME_LEN, themeIndexAt, OBSTACLE_NAMES } from './themes.js';
+import { THEMES, THEME_LEN, themeIndexAt, OBSTACLE_NAMES, BOSS_INFO } from './themes.js';
 import { World, LANE_X, BEAT } from './world.js';
 import { Cat } from './cat.js';
 import { Particles, Ambient, pointScale } from './particles.js';
@@ -12,6 +12,9 @@ import { Achievements, ACHIEVEMENTS, newRun } from './achievements.js';
 import { SKINS, Shop } from './skins.js';
 import { LocalBoard, OnlineBoard, cleanNick } from './leaderboard.js';
 import { Daily, untilMidnight, CHEST_REWARD } from './daily.js';
+import { Boss, BOSS_TIME } from './boss.js';
+import { RECIPES, Codex, RecipeTracker, INGREDIENT_NAMES, FOOD_NAMES } from './recipes.js';
+import { Upgrades, UPGRADES, MAX_LEVEL } from './upgrades.js';
 
 /* ---------------- 可调参数（难度偏低） ---------------- */
 const CFG = {
@@ -23,7 +26,9 @@ const CFG = {
   slideTime: 0.7,
   maxHearts: 3,
   invuln: 1.6,
-  formTime: 6, // 形态持续时间
+  formTime: 6, // 形态持续时间（不含升级）
+  recipeTime: 6, // 菜谱形态持续时间
+  feastTime: 60, // 大胃王挑战时长
   formFull: 25, // 形态美食的饱腹值
   bubbleTime: 6,
   magnetTime: 6,
@@ -140,6 +145,12 @@ const shop = new Shop();
 const board = new LocalBoard();
 const online = new OnlineBoard();
 const daily = new Daily();
+const codex = new Codex();
+const recipeTracker = new RecipeTracker();
+const upgrades = new Upgrades();
+const boardFeast = new LocalBoard('dk_board_feast');
+const onlineFeast = new OnlineBoard('feast');
+const boss = new Boss(scene, world);
 cat.applySkin(shop.current);
 scene.add(cat.root, cat.shadow);
 const sparks = new Particles(260, true);
@@ -201,6 +212,21 @@ const flame = new THREE.Group();
 flame.visible = false;
 flame.traverse((m) => (m.frustumCulled = false));
 scene.add(flame);
+
+// 奶昔巨浪：小猫前方一道粉白色的浪
+const wave = new THREE.Group();
+{
+  // 粉色浪身 + 卷起的白色浪尖
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 8.2, 24, 1, true, 0, Math.PI), curve(new THREE.MeshToonMaterial({ color: '#ffb6dc', gradientMap, side: THREE.DoubleSide })));
+  body.rotation.set(0, 0, Math.PI / 2);
+  const crest = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 8.4, 16), curve(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap })));
+  crest.rotation.set(0, 0, Math.PI / 2);
+  crest.position.set(0, 1.25, -0.5);
+  wave.add(body, crest);
+}
+wave.visible = false;
+wave.traverse((m) => (m.frustumCulled = false));
+scene.add(wave);
 
 // 果冻落地的震波圈
 const quakeRing = new THREE.Mesh(
@@ -316,6 +342,13 @@ const G = {
   burp: null, // 正在推进的打嗝冲击波
   inHole: null, // 正在钻的猫洞
   burpHinted: store.get('dk_tut_burp', '0') === '1',
+  mode: 'run', // run 普通 / feast 大胃王挑战
+  recipeId: null,
+  recipeT: 0,
+  feastT: 0,
+  peakF: 0,
+  eaten: 0,
+  bossDone: new Set(),
   projSpeed: (d) => Math.min(CFG.maxSpeed, G.speed + (CFG.accel * Math.max(0, d - G.runDist)) / Math.max(1, G.speed)),
   run: newRun(),
   best: Number(store.get('dk_best', '0')) || 0,
@@ -330,6 +363,9 @@ if (params.has('debug')) {
   window.__world = world;
   window.__feed = (n) => eat(n, null);
   window.__burp = () => burp();
+  window.__boss = boss;
+  window.__codex = codex;
+  window.__recipe = (id) => triggerRecipe(RECIPES.find((r) => r.id === id));
 }
 
 function vibrate(p) {
@@ -363,7 +399,7 @@ function checkDailyLive() {
 }
 
 function achExtra() {
-  return { skins: shop.owned.size };
+  return { skins: shop.owned.size, recipes: codex.discovered, upgradeMax: upgrades.maxed };
 }
 
 function syncRunStats() {
@@ -388,7 +424,12 @@ function resetRun() {
     airJumps: 0, shield: false, run: newRun(),
     F: 0, tier: 0, camK: 0, speedK: 0, scale: 1, scaleV: 0, bite: 0, foodCombo: 0, foodComboT: 0,
     hitStop: 0, lastStopAt: -1, slowMo: 0, burp: null, inHole: null,
+    recipeId: null, recipeT: 0, feastT: 0, peakF: 0, eaten: 0, bossDone: new Set(),
   });
+  recipeTracker.reset();
+  boss.stop();
+  ui.bossBar(null);
+  ui.recipeHint('');
   if (DEBUG_START) {
     G.runDist = DEBUG_START;
     G.themeIdx = themeIndexAt(DEBUG_START);
@@ -406,6 +447,7 @@ function resetRun() {
   orbitYarn.visible = false;
   shockwave.visible = false;
   snowball.visible = false;
+  wave.visible = false;
   clearSnowLumps();
   sound.setLayer(0);
   applyEnv(G.themeIdx, 1);
@@ -522,6 +564,7 @@ function setTier(t, cause) {
 }
 
 function eat(value, e) {
+  if (e) G.eaten++;
   // 盛宴段的美食至少按 80% 吸收，让高潮段真的能冲上怪兽猫
   const intake = e && e.feast && G.tier < 4 ? Math.max(0.8, INTAKE[G.tier]) : INTAKE[G.tier];
   G.F = Math.min(CFG.maxFull - 0.01, G.F + value * intake);
@@ -529,6 +572,7 @@ function eat(value, e) {
   cat.bite();
   G.foodCombo = G.foodComboT > 0 ? G.foodCombo + 1 : 0;
   G.foodComboT = 0.6;
+  G.peakF = Math.max(G.peakF, G.F);
   const t = tierOf(G.F);
   if (t > G.tier) setTier(t, 'eat');
   if (e) {
@@ -544,11 +588,14 @@ function collectFood(e) {
   if (e.food === 'milk') G.run.milk++;
   sound.bite(G.foodComboT > 0 ? G.foodCombo + 1 : 0, e.food);
   if (e.food === 'cake') ui.pop('金色大蛋糕！', 'gold');
+  codex.eat(e.food);
   eat(e.value, e);
+  if (e.food === 'milk') checkRecipe('milk');
 }
 
 // 被撞：大体型掉一档，饱腹值一半变成点心洒在前方（类似金环）
 function shrinkHit() {
+  if (G.mode === 'feast') return feastBump();
   const t = G.tier;
   const newF = (t - 1) * 100 + 60;
   const lost = Math.max(0, G.F - newF);
@@ -576,7 +623,7 @@ function hitStop(sec) {
 // 打嗝：清空饱腹值，变回小猫，冲击波冲走前方障碍
 function burp() {
   if (G.state !== 'run' || G.F < 100 || G.burp) return;
-  const range = CFG.burpPer100 * (G.F / 100);
+  const range = CFG.burpPer100 * upgrades.burpMul * (G.F / 100);
   G.burp = { front: G.runDist, end: G.runDist + range, cleared: 0 };
   G.F = 0;
   setTier(0, 'burp');
@@ -681,7 +728,12 @@ function collectPower(e) {
   }
   if (e.type === 'bell') G.bellT = CFG.bellTime;
   else if (e.type === 'box') G.shield = true;
-  else startForm(e.type);
+  else {
+    G.eaten++;
+    codex.eat(e.type);
+    startForm(e.type);
+    checkRecipe(e.type);
+  }
 }
 
 /* ---------------- 形态：同一时间只有一种，新的覆盖旧的 ---------------- */
@@ -694,25 +746,25 @@ function startForm(type) {
   ui.flash(FORM_COLORS[type], 0.3);
   if (type === 'marsh') {
     const was = G.bubbleT > 0;
-    G.bubbleT = CFG.formTime;
+    G.bubbleT = formTime();
     G.sliding = false;
     // 天上的美食航线（点心和小鱼干交替）
-    if (!was) world.skyTrail(G.runDist + 10, G.runDist + 10 + G.speed * (CFG.formTime - 1.2), balloonY() + 0.55 * TIERS[G.tier].scale);
+    if (!was) world.skyTrail(G.runDist + 10, G.runDist + 10 + G.speed * (formTime() - 1.2), balloonY() + 0.55 * TIERS[G.tier].scale);
   } else if (type === 'ice') {
     if (G.iceT <= 0) {
       G.snowCount = 0;
       G.snowR = snowBase();
       clearSnowLumps();
     }
-    G.iceT = CFG.formTime;
+    G.iceT = formTime();
     G.sliding = false;
   } else if (type === 'chili') {
-    G.chiliT = CFG.formTime;
+    G.chiliT = formTime();
     G.run.smash = 0;
   } else if (type === 'jelly') {
-    G.jellyT = CFG.formTime;
+    G.jellyT = formTime();
   } else if (type === 'can') {
-    G.magnetT = CFG.formTime;
+    G.magnetT = formTime();
   }
 }
 
@@ -777,7 +829,7 @@ function updateForms(dt) {
   }
   // 雪球：越滚越大（粘得越多越大）
   if (G.iceT > 0) {
-    const target = Math.min(snowBase() * 2.4, snowBase() * (1 + 0.07 * G.snowCount) + (CFG.formTime - G.iceT) * 0.06);
+    const target = Math.min(snowBase() * 2.4, snowBase() * (1 + 0.07 * G.snowCount) + (formTime() - G.iceT) * 0.06);
     G.snowR += (target - G.snowR) * Math.min(1, dt * 3);
   }
   // 吸吸猫：前方被吸过来的旋涡
@@ -822,7 +874,187 @@ function jellyQuake() {
   puffs.emit(G.x, 0.1, 0, '#b9f5d6', 14, { speed: 4, up: 0.5, size: 0.5, life: 0.5, gravity: 0 });
 }
 
+/* ---------------- 菜谱组合 ---------------- */
+// 刚吃到一种食材（形态美食或牛奶）：凑成菜谱就触发，否则对已发现的菜谱给出提示
+function checkRecipe(id) {
+  const r = recipeTracker.add(id, G.t);
+  if (r) {
+    triggerRecipe(r);
+    return;
+  }
+  const hints = recipeTracker.hintsFor(id, codex);
+  if (hints.length) ui.recipeHint(`再吃${INGREDIENT_NAMES[hints[0].b]} = ${hints[0].name}`, hints[0].c);
+}
+
+function triggerRecipe(r) {
+  const first = codex.cook(r.id);
+  G.recipeId = r.id;
+  G.recipeT = CFG.recipeTime;
+  G.run.recipes++;
+  ui.recipeHint('');
+  ui.flash(r.c, 0.6);
+  sound.recipe(first);
+  vibrate([30, 40, 30]);
+  sparks.emit(G.x, 1.2 * G.scale, 0, r.c, 40, { speed: 6, up: 3, size: 0.45, life: 1 });
+  ui.recipeBanner(r, first);
+  if (r.id === 'cloud') {
+    G.jellyT = Math.max(G.jellyT, CFG.recipeTime);
+  } else if (r.id === 'feast') {
+    if (G.tier < 4) eat(((G.tier + 1) * 100 + 50 - G.F) / INTAKE[G.tier], null);
+    G.magnetT = Math.max(G.magnetT, CFG.recipeTime);
+    world.snackRain(G.runDist + 10, 8);
+  }
+}
+
+function updateRecipe(dt) {
+  if (!G.recipeId) return;
+  G.recipeT -= dt;
+  if (G.recipeT <= 0) {
+    G.recipeId = null;
+    G.invuln = Math.max(G.invuln, 0.6);
+    wave.visible = false;
+    return;
+  }
+  const id = G.recipeId;
+  if (id === 'shake' || id === 'fireice') {
+    // 奶昔巨浪：浪花冲刷前方三条道；冰火两重天：交替烧掉 / 冻碎前方三条道的障碍
+    const reach = id === 'shake' ? 12 : 14;
+    const fire = id === 'fireice' && Math.floor(G.recipeT * 1.5) % 2 === 0;
+    for (const e of world.entities) {
+      if (e.kind !== 'obs' || e.hitDone || !e.alive || e.fly || e.absorb) continue;
+      if (['pit', 'gate', 'hole', 'guard'].includes(e.type)) continue;
+      const ahead = e.d - G.runDist;
+      if (ahead < -1 || ahead > reach) continue;
+      smashObstacle(e, -ahead, 1.2, 15, null);
+      const col = id === 'shake' ? '#ffd6ea' : fire ? '#ff7b2a' : '#bfe8ff';
+      sparks.emit(e.x, 1, -ahead, col, 14, { speed: 4, up: 3, size: 0.45, life: 0.6 });
+    }
+    if (id === 'shake') {
+      wave.visible = true;
+      wave.position.set(0, 0, -4.5 - Math.sin(G.t * 6) * 0.3);
+      wave.scale.set(1, 1 + Math.sin(G.t * 9) * 0.08, 1);
+      if (Math.random() < dt * 30) sparks.emit((Math.random() - 0.5) * 7, 1.2 + Math.random(), -3, '#ffffff', 1, { speed: 2, up: 3, size: 0.4, life: 0.5 });
+    } else {
+      // 冰火交替：火舌 / 冰晶
+      flame.visible = fire;
+      if (fire) {
+        flame.position.set(G.x, G.y + 0.9 * G.scale, -0.35 * G.scale);
+        flame.scale.set(G.scale * 1.8, G.scale * 1.8, 14);
+      } else if (Math.random() < dt * 40) {
+        sparks.emit(G.x + (Math.random() - 0.5) * 6, 0.3 + Math.random() * 2, -2 - Math.random() * 10, '#bfe8ff', 1, { speed: 1, up: 0.5, size: 0.35, life: 0.5, gravity: 0 });
+      }
+    }
+  } else if (id === 'cloud') {
+    // 弹力云朵：一落地就自动高高弹起
+    if (G.grounded && G.state === 'run') {
+      G.vy = jumpV() * 1.35;
+      G.grounded = false;
+      G.coyote = 0;
+      G.sliding = false;
+      G.wobble = 0.8;
+      sound.boing();
+    }
+    if (Math.random() < dt * 8) puffs.emit(G.x, G.y + 0.2, 0.3, '#ffffff', 1, { speed: 0.6, up: -0.3, size: 0.6, life: 0.6, gravity: 0, vz: 3 });
+  }
+}
+
+/* ---------------- 甜点 Boss ---------------- */
+// Boss 场景：第 2、6、10…… 个梦境（每 2000 米一个，Boss 跟着场景轮换：布丁幽灵 → 棉花糖云怪 → 千层蛋糕怪）
+function isBossSceneIdx(s) {
+  return G.mode !== 'feast' && s >= 1 && (s - 1) % 4 === 0;
+}
+G.isBossScene = (d) => {
+  const s = Math.floor(d / THEME_LEN);
+  const local = d - s * THEME_LEN;
+  return isBossSceneIdx(s) && local >= 40 && local < 470;
+};
+const BOSS_OF_THEME = { candy: 'cake', forest: 'pudding', cloud: 'cloud' };
+
+function updateBoss(dt) {
+  const s = Math.floor(G.runDist / THEME_LEN);
+  const local = G.runDist - s * THEME_LEN;
+  if (isBossSceneIdx(s) && local >= 50 && local < 300 && !G.bossDone.has(s) && !boss.active) {
+    G.bossDone.add(s);
+    const type = BOSS_OF_THEME[THEMES[themeIndexAt(G.runDist)].id];
+    const a = boss.start(type);
+    G.run.bossMet++;
+    sound.bossAppear();
+    ui.flash('#ffffff', 0.5);
+    ui.pop(`${a.info.name}出现了！长成巨猫撞它`, 'gold');
+  }
+  if (!boss.active) {
+    ui.bossBar(null);
+    return;
+  }
+  const T = TIERS[G.tier];
+  boss.update(dt, {
+    G,
+    big: G.tier >= 3 || G.iceT > 0,
+    catHW: G.iceT > 0 ? G.snowR * 0.9 : T.hw,
+    catHD: G.iceT > 0 ? G.snowR * 0.8 : 0.45 * G.scale,
+    onAttack: () => sound.tone(300, 0.12, { type: 'triangle', vol: 0.08, slide: 0.6 }),
+    onTaunt: () => {
+      sound.bossWarn();
+      ui.pop(G.tier >= 3 || G.iceT > 0 ? '它冲过来了！迎上去撞它！' : '它冲过来了！快换道！', 'pink');
+    },
+    onContact: () => {
+      if (G.invuln > 0) return;
+      if (G.tier >= 1) shrinkHit();
+      else hurt();
+    },
+    onHit: (hp) => {
+      G.bonus += 150;
+      hitStop(0.14);
+      G.shake = Math.max(G.shake, 0.45);
+      vibrate([40, 30, 40]);
+      sound.bossHit();
+      sparks.emit(boss.a.x, 2.5, -boss.a.ahead, '#ffe27a', 40, { speed: 7, up: 4, size: 0.5, life: 1 });
+      if (hp > 0) ui.pop(`命中！+150 还剩 ${hp} 下`, 'gold');
+    },
+    onDefeat: () => {
+      const a = boss.a;
+      G.bonus += 500;
+      G.fish += 30;
+      G.run.fish += 30;
+      G.run.bosses++;
+      G.run.bossKills[a.type] = 1;
+      codex.beatBoss(a.type);
+      sound.bossDefeat();
+      ui.flash('#ffe27a', 0.8);
+      ui.pop(`打败了${a.info.name}！+500`, 'gold');
+      world.snackRain(G.runDist + 8, 10);
+      world.fishRain(G.runDist + 32, 6);
+    },
+    onLeave: () => ui.pop(`${boss.a.info.name}溜走了……`, ''),
+  });
+  if (boss.active) ui.bossBar(boss.a.info.name, boss.a.hp, Math.max(0, 1 - boss.a.t / BOSS_TIME));
+  else ui.bossBar(null);
+}
+
+/* ---------------- 大胃王挑战 ---------------- */
+function feastBump() {
+  // 大胃王模式：撞到障碍只减速
+  G.slow = Math.min(G.slow, 0.5);
+  G.invuln = Math.max(G.invuln, 0.6);
+  G.shake = Math.max(G.shake, 0.2);
+  sound.bump();
+  ui.pop('撞到了，慢一下', 'pink');
+}
+
+function feastJin() {
+  return Math.round((3 + G.peakF * 0.1) * 10) / 10;
+}
+
+function feastScore() {
+  return Math.round(feastJin() * 100 + G.eaten * 10);
+}
+
+function formTime() {
+  return CFG.formTime + upgrades.formBonus;
+}
+
 function hurt() {
+  if (G.mode === 'feast') return feastBump();
   if (G.shield) {
     G.shield = false;
     G.invuln = 1.2;
@@ -864,20 +1096,37 @@ function die() {
   ui.hint('');
 }
 
+// 大胃王挑战时间到
+function endFeast() {
+  ui.pop('时间到！', 'gold');
+  sound.achieve();
+  sound.stopMusic();
+  G.burp = null;
+  G.recipeId = null;
+  showOver();
+}
+
 function showOver() {
   G.state = 'over';
-  const s = score();
-  const isBest = s > G.best;
-  if (isBest) {
-    G.best = s;
-    store.set('dk_best', String(s));
-  }
-  document.getElementById('oScore').textContent = s;
-  document.getElementById('oDist').textContent = Math.floor(G.runDist) + ' 米';
-  document.getElementById('oFish').textContent = G.fish;
-  document.getElementById('oBest').textContent = G.best;
-  document.getElementById('newBest').classList.toggle('hidden', !isBest);
-  const canRevive = !G.reviveUsed && G.fish >= CFG.reviveCost;
+  const feast = G.mode === 'feast';
+  const s = feast ? feastScore() : score();
+  const bestKey = feast ? 'dk_best_feast' : 'dk_best';
+  const prevBest = feast ? Number(store.get(bestKey, '0')) || 0 : G.best;
+  const isBest = s > prevBest;
+  if (isBest) store.set(bestKey, String(s));
+  if (!feast && isBest) G.best = s;
+  const $ = (id) => document.getElementById(id);
+  $('overTitle').textContent = feast ? '大胃王挑战结束' : '小猫睡着啦';
+  $('oL2').textContent = feast ? '最高体重' : '距离';
+  $('oL3').textContent = feast ? '吃了' : '小鱼干';
+  $('oScore').textContent = s;
+  $('oDist').textContent = feast ? feastJin() + ' 斤' : Math.floor(G.runDist) + ' 米';
+  $('oFish').textContent = feast ? G.eaten + ' 个' : G.fish;
+  $('oBest').textContent = isBest ? s : prevBest;
+  $('newBest').classList.toggle('hidden', !isBest);
+  if (feast) G.run.feastJin = feastJin();
+  codex.save();
+  const canRevive = !feast && !G.reviveUsed && G.fish >= CFG.reviveCost;
   document.getElementById('btnRevive').classList.toggle('hidden', !canRevive);
   // 本局收集的小鱼干存进钱包（续命后再结束只存增量）
   const earn = G.fish - (G.run.banked || 0);
@@ -892,15 +1141,17 @@ function showOver() {
   daily.commit(G.run);
   ui.dailyDot(daily.claimable);
   // 排行榜
-  const entry = { nick: board.nick, score: s, dist: Math.floor(G.run.dist), fish: G.run.fish, skin: shop.equipped, at: Date.now() };
-  const rank = board.record(G.run, entry);
+  const entry = feast
+    ? { nick: board.nick, score: s, dist: 0, jin: feastJin(), eaten: G.eaten, skin: shop.equipped, at: Date.now() }
+    : { nick: board.nick, score: s, dist: Math.floor(G.run.dist), fish: G.run.fish, skin: shop.equipped, at: Date.now() };
+  const rank = (feast ? boardFeast : board).record(G.run, entry);
   const rankEl = document.getElementById('oRank');
-  rankEl.textContent = rank ? `本机榜第 ${rank} 名` : '';
+  rankEl.textContent = rank ? `${feast ? '大胃王' : '本机'}榜第 ${rank} 名` : '';
   const runRef = G.run;
-  online.submit(entry).then((r) => {
+  (feast ? onlineFeast : online).submit(entry).then((r) => {
     if (G.run !== runRef || G.state !== 'over') return;
     const tail = r === 'saved' ? ' · 在线榜已更新' : r === 'kept' && online.my ? ` · 在线最好 ${online.my.score}` : '';
-    rankEl.textContent = (rank ? `本机榜第 ${rank} 名` : '') + tail;
+    rankEl.textContent = (rank ? `${feast ? '大胃王' : '本机'}榜第 ${rank} 名` : '') + tail;
   });
   ui.show('hud', false);
   ui.show('over', true);
@@ -932,10 +1183,17 @@ function revive() {
 }
 
 /* ---------------- 菜单 / 暂停 ---------------- */
-function startGame() {
+function startGame(mode) {
   sound.unlock();
   sound.click();
   resetRun();
+  G.mode = mode === 'feast' ? 'feast' : 'run';
+  if (G.mode === 'feast') {
+    G.feastT = CFG.feastTime;
+    ui.pop('大胃王挑战：60 秒，能吃多少吃多少！', 'gold');
+  }
+  // 胃口升级：开局零食
+  if (upgrades.startFull > 0) eat(upgrades.startFull / INTAKE[0], null);
   ui.show('menu', false);
   ui.show('over', false);
   ui.show('pause', false);
@@ -984,8 +1242,9 @@ function resumeGame() {
 }
 
 const bind = (id, fn) => document.getElementById(id).addEventListener('click', fn);
-bind('btnStart', startGame);
-bind('btnRetry', startGame);
+bind('btnStart', () => startGame('run'));
+bind('btnFeast', () => startGame('feast'));
+bind('btnRetry', () => startGame(G.mode));
 bind('btnHome', goHome);
 bind('btnQuit', goHome);
 bind('btnRevive', () => {
@@ -1006,6 +1265,18 @@ let shopOpen = false;
 function renderShop() {
   ui.renderShop(SKINS, shop, shopSel);
 }
+let shopTab = 'skins';
+function setShopTab(t) {
+  shopTab = t;
+  document.getElementById('tabSkins').classList.toggle('on', t === 'skins');
+  document.getElementById('tabUpgrades').classList.toggle('on', t === 'upgrades');
+  document.getElementById('tabSkins').setAttribute('aria-selected', t === 'skins');
+  document.getElementById('tabUpgrades').setAttribute('aria-selected', t === 'upgrades');
+  document.getElementById('skinPane').classList.toggle('hidden', t !== 'skins');
+  document.getElementById('upgradePane').classList.toggle('hidden', t !== 'upgrades');
+  if (t === 'upgrades') ui.renderUpgrades(upgrades, UPGRADES, shop, MAX_LEVEL);
+  else renderShop();
+}
 function openShop() {
   sound.unlock();
   sound.click();
@@ -1024,7 +1295,32 @@ function closeShop() {
   ui.show('menu', true);
   ui.wallet(shop.wallet);
 }
-bind('btnShop', openShop);
+bind('btnShop', () => {
+  openShop();
+  setShopTab('skins');
+});
+bind('tabSkins', () => {
+  sound.click();
+  setShopTab('skins');
+});
+bind('tabUpgrades', () => {
+  sound.click();
+  setShopTab('upgrades');
+});
+document.getElementById('upgradeList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-up]');
+  if (!b) return;
+  const u = UPGRADES.find((x) => x.id === b.dataset.up);
+  if (upgrades.buy(u.id, shop)) {
+    sound.power();
+    ui.pop(`${u.name} 升到 ${upgrades.level(u.id)} 级！`, 'gold');
+    ach.check(newRun(), achExtra());
+  } else {
+    sound.bump();
+    ui.pop(`还差 ${upgrades.price(u.id) - shop.wallet} 条小鱼干`, 'pink');
+  }
+  ui.renderUpgrades(upgrades, UPGRADES, shop, MAX_LEVEL);
+});
 bind('btnShopBack', closeShop);
 document.getElementById('skinList').addEventListener('click', (e) => {
   const card = e.target.closest('.skin-card');
@@ -1094,10 +1390,22 @@ markDailyNotified();
 let boardTab = 'local';
 const skinOf = (id) => shop.get(id);
 function renderBoardPanel() {
-  document.getElementById('tabLocal').classList.toggle('on', boardTab === 'local');
-  document.getElementById('tabOnline').classList.toggle('on', boardTab === 'online');
-  document.getElementById('tabLocal').setAttribute('aria-selected', boardTab === 'local');
-  document.getElementById('tabOnline').setAttribute('aria-selected', boardTab === 'online');
+  for (const [id, k] of [['tabLocal', 'local'], ['tabOnline', 'online'], ['tabFeast', 'feast']]) {
+    document.getElementById(id).classList.toggle('on', boardTab === k);
+    document.getElementById(id).setAttribute('aria-selected', boardTab === k);
+  }
+  if (boardTab === 'feast') {
+    // 大胃王：有在线榜就显示在线榜，否则显示本机记录
+    const local = () => ui.renderBoard(boardFeast.list.map((r) => ({ ...r, nick: board.nick })), skinOf, '还没有挑战记录，去主页点"大胃王挑战"');
+    ui.boardNote('大胃王挑战：60 秒里比谁吃得最胖');
+    local();
+    onlineFeast.top(30).then((list) => {
+      if (boardTab !== 'feast' || !list) return;
+      ui.boardNote('大胃王在线榜（按得分：体重 ×100 + 吃掉数 ×10）');
+      ui.renderBoard(list.map((r) => ({ ...r, me: r.uid === onlineFeast.uid })), skinOf, '还没有人挑战过，快去成为第一名！');
+    }).catch(() => {});
+    return;
+  }
   if (boardTab === 'local') {
     ui.boardNote('这台设备上最好的 10 局');
     ui.renderBoard(board.list.map((r) => ({ ...r, nick: board.nick })), skinOf, '还没有记录，快去跑一局吧');
@@ -1138,6 +1446,10 @@ bind('tabLocal', () => {
   boardTab = 'local';
   renderBoardPanel();
 });
+bind('tabFeast', () => {
+  boardTab = 'feast';
+  renderBoardPanel();
+});
 bind('tabOnline', () => {
   boardTab = 'online';
   renderBoardPanel();
@@ -1154,6 +1466,7 @@ function saveNick() {
   sound.click();
   ui.pop('昵称已保存', 'pink');
   online.rename(board.nick).then(() => boardTab === 'online' && renderBoardPanel());
+  onlineFeast.rename(board.nick);
   if (boardTab === 'local') renderBoardPanel();
 }
 bind('btnNick', saveNick);
@@ -1161,6 +1474,17 @@ document.getElementById('nickInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') saveNick();
 });
 
+bind('btnCodex', () => {
+  sound.unlock();
+  sound.click();
+  codex.save();
+  ui.renderCodex(codex, RECIPES, FOOD_NAMES, BOSS_INFO);
+  ui.show('codexPanel', true);
+});
+bind('btnCodexClose', () => {
+  sound.click();
+  ui.show('codexPanel', false);
+});
 bind('btnAch', () => {
   sound.unlock();
   sound.click();
@@ -1276,7 +1600,7 @@ function updateRun(dt) {
   G.speed = Math.min(CFG.maxSpeed, G.speed + CFG.accel * dt);
   G.slow += (1 - G.slow) * Math.min(1, dt * 1.2);
   G.speedK += (G.tier - G.speedK) * Math.min(1, dt * 3);
-  const spd = G.speed * G.slow * tierLerp(G.speedK, (t) => t.speed) * (G.chiliT > 0 ? 1.3 : G.iceT > 0 ? 1.15 : 1);
+  const spd = G.speed * G.slow * tierLerp(G.speedK, (t) => t.speed) * (G.chiliT > 0 ? 1.3 : G.iceT > 0 ? 1.15 : 1) * (G.recipeId === 'shake' ? 1.2 : 1);
   const dz = spd * dt;
   G.runDist += dz;
 
@@ -1292,11 +1616,19 @@ function updateRun(dt) {
   if (G.F > 0) {
     // 后期每排之间的拍子变少（5 → 3 拍），美食更密，消化也同比加快
     const dense = 1 + THREE.MathUtils.clamp((G.runDist - 400) / 1100, 0, 1) * 0.67;
-    G.F = Math.max(0, G.F - TIERS[G.tier].digest * dense * dt);
+    G.F = Math.max(0, G.F - TIERS[G.tier].digest * dense * upgrades.digestMul * dt);
     const t = tierOf(G.F);
     if (t < G.tier) setTier(t, 'digest');
   }
   updateBurp(dt);
+  updateRecipe(dt);
+  if (G.mode === 'feast') {
+    G.feastT -= dt;
+    if (G.feastT <= 0 && G.state === 'run') {
+      G.feastT = 0;
+      endFeast();
+    }
+  }
   if (G.jellyT > 0) {
     G.jellyT = Math.max(0, G.jellyT - dt);
     if (G.jellyT === 0) G.airJumps = 0;
@@ -1386,6 +1718,9 @@ function updateRun(dt) {
 
   collide();
   knockDecor();
+  updateBoss(dt);
+  // 怪兽猫：路边的糖果小人吓得往两边跑
+  if (G.tier === 4 && Math.random() < dt * 5) world.spawnNpc(G.runDist);
 
   // 粒子：奔跑扬尘 / 影遁拖尾
   if (G.grounded && !G.sliding && Math.random() < dt * 14) {
@@ -1574,6 +1909,7 @@ function collide() {
       continue;
     }
     if (e.kind !== 'obs' || e.hitDone) continue;
+    if (e.drop > 0.6) continue; // 还在天上掉
     const b = e.box;
     const ox = catHW + b.hw - Math.abs(G.x - e.x);
     const oz = catHD + b.hd - Math.abs(z);
@@ -1586,6 +1922,16 @@ function collide() {
     }
     if (ox <= 0 || oz <= 0 || !yOverlap) continue;
 
+    // 布丁幽灵的黏黏布丁：减速，不扣血；大体型直接踩过
+    if (e.type === 'goo') {
+      e.hitDone = true;
+      if (G.tier >= 2 || G.iceT > 0 || G.y > 0.1) continue;
+      G.slow = Math.min(G.slow, 0.6);
+      sound.tone(160, 0.25, { type: 'sine', vol: 0.15, slide: 0.6 });
+      ui.pop('黏糊糊！', '');
+      puffs.emit(G.x, 0.2, 0, '#d39a4a', 8, { speed: 2, up: 1.5, size: 0.35, life: 0.5 });
+      continue;
+    }
     // 尺寸门
     if (e.type === 'gate') {
       if (G.tier >= e.req || snow) {
@@ -1793,6 +2139,7 @@ function frame(now) {
 
   if (G.state !== 'paused') {
     world.update(G.runDist, dt, G.t, G);
+    world.updateNpcs(G.runDist, dt, G.t);
     if (G.state !== 'run') {
       for (const e of world.entities) if (e.magnet) e.alive = false;
     }
@@ -1862,6 +2209,7 @@ function frame(now) {
       formColor: G.form ? FORM_COLORS[G.form] : null,
       formFlicker: G.form === 'chili',
       giant: G.tier >= 4 ? 1 : G.tier >= 3 ? 0.5 : 0,
+      tierK: G.state === 'menu' ? 0 : G.camK,
     });
 
     // 雪球：小猫藏在里面，只露出耳朵和尾巴
@@ -1907,11 +2255,13 @@ function frame(now) {
 
   // HUD
   if (G.state === 'run' || G.state === 'countdown' || G.state === 'dying') {
-    ui.stats(score(), Math.floor(G.runDist), G.fish);
+    ui.stats(G.mode === 'feast' ? feastScore() : score(), Math.floor(G.runDist), G.fish);
     ui.hearts(Math.max(0, G.hearts), G.maxHearts);
-    ui.burpBtn(G.F, G.burp !== null, CFG.burpPer100);
+    ui.burpBtn(G.F, G.burp !== null, CFG.burpPer100 * upgrades.burpMul);
     ui.belly(G.F, G.tier, TIERS[G.tier].name, G.tier > 0 && G.F - G.tier * 100 < 15);
-    for (const f of Object.keys(FORM_TIMERS)) ui.power(f, G.form === f ? G[FORM_TIMERS[f]] / CFG.formTime : 0);
+    for (const f of Object.keys(FORM_TIMERS)) ui.power(f, G.form === f ? G[FORM_TIMERS[f]] / formTime() : 0);
+    ui.recipeChip(G.recipeId ? RECIPES.find((r) => r.id === G.recipeId) : null, G.recipeT / CFG.recipeTime);
+    if (G.mode === 'feast') ui.feastTimer(Math.ceil(G.feastT), feastJin());
     ui.power('bell', G.bellT / CFG.bellTime);
     ui.power('box', G.shield ? 1 : 0);
     ui.vignette(G.tier >= 3 ? 'giant' : G.hearts === 1 && G.tier === 0 ? 'hurt' : '');
