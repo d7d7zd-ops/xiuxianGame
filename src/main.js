@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { curveUniforms, instantiate, vcBright, curve, gradientMap } from './materials.js';
 import { THEMES, THEME_LEN, themeIndexAt, OBSTACLE_NAMES, BOSS_INFO } from './themes.js';
-import { World, LANE_X, BEAT } from './world.js';
+import { World, LANE_X, BEAT, FOOD_VALUE, FORMS } from './world.js';
 import { Cat } from './cat.js';
 import { Particles, Ambient, pointScale } from './particles.js';
 import { Sound } from './audio.js';
@@ -15,6 +15,7 @@ import { Daily, untilMidnight, CHEST_REWARD } from './daily.js';
 import { Boss, BOSS_TIME } from './boss.js';
 import { RECIPES, Codex, RecipeTracker, INGREDIENT_NAMES, FOOD_NAMES } from './recipes.js';
 import { Upgrades, UPGRADES, MAX_LEVEL } from './upgrades.js';
+import { tuneEnabled, mountTune } from './tune.js';
 
 /* ---------------- 可调参数（难度偏低） ---------------- */
 const CFG = {
@@ -35,6 +36,10 @@ const CFG = {
   reviveCost: 30,
   bellTime: 10, // 金铃铛：小鱼干翻倍
   maxFull: 500, // 饱腹值上限
+  digestMul: 1, // 试玩面板可调：全局消化倍率
+  intakeMul: 1, // 试玩面板可调：全局吸收倍率
+  jumpScale: 1, // 试玩面板可调：跳跃高度倍率
+  laneScale: 1, // 试玩面板可调：换道速度倍率
   burpPer100: 15, // 打嗝：每 100 饱腹值清掉前方多少米
   burpSpeed: 70, // 冲击波推进速度（米/秒）
 };
@@ -356,7 +361,7 @@ const G = {
 
 // 调试：?start=1000 直接从某个距离开始（方便查看后面的场景）
 const params = new URLSearchParams(location.search);
-const DEBUG_START = Math.max(0, Number(params.get('start')) || 0);
+let DEBUG_START = Math.max(0, Number(params.get('start')) || 0);
 if (params.has('debug')) {
   window.__dk = { G, CFG, renderer, shop, cat, daily, board, online, get ach() { return ach; } };
   window.__ents = () => world.entities;
@@ -495,7 +500,7 @@ function doSwipe(dir) {
 
 function jumpV() {
   // 跳高随体型按 √ 增长
-  return Math.sqrt(2 * CFG.gravity * TIERS[G.tier].jump);
+  return Math.sqrt(2 * CFG.gravity * TIERS[G.tier].jump * CFG.jumpScale);
 }
 
 function jump() {
@@ -567,7 +572,7 @@ function eat(value, e) {
   if (e) G.eaten++;
   // 盛宴段的美食至少按 80% 吸收，让高潮段真的能冲上怪兽猫
   const intake = e && e.feast && G.tier < 4 ? Math.max(0.8, INTAKE[G.tier]) : INTAKE[G.tier];
-  G.F = Math.min(CFG.maxFull - 0.01, G.F + value * intake);
+  G.F = Math.min(CFG.maxFull - 0.01, G.F + value * intake * CFG.intakeMul);
   G.bite = 1;
   cat.bite();
   G.foodCombo = G.foodComboT > 0 ? G.foodCombo + 1 : 0;
@@ -1606,6 +1611,7 @@ function updateRun(dt) {
 
   // 计时器
   G.invuln = Math.max(0, G.invuln - dt);
+  if (godMode) G.invuln = Math.max(G.invuln, 0.2);
   G.comboT -= dt;
   G.coyote -= dt;
   G.jumpBuffer -= dt;
@@ -1616,7 +1622,7 @@ function updateRun(dt) {
   if (G.F > 0) {
     // 后期每排之间的拍子变少（5 → 3 拍），美食更密，消化也同比加快
     const dense = 1 + THREE.MathUtils.clamp((G.runDist - 400) / 1100, 0, 1) * 0.67;
-    G.F = Math.max(0, G.F - TIERS[G.tier].digest * dense * upgrades.digestMul * dt);
+    G.F = Math.max(0, G.F - TIERS[G.tier].digest * dense * upgrades.digestMul * CFG.digestMul * dt);
     const t = tierOf(G.F);
     if (t < G.tier) setTier(t, 'digest');
   }
@@ -1664,7 +1670,7 @@ function updateRun(dt) {
   // 横向移动（平滑插值到目标跑道）
   const tx = LANE_X[G.lane];
   // 换道：0.18 s 到 90%，体型越大越慢一点（最多慢 0.08 s）
-  const laneK = 2.303 / TIERS[G.tier].laneT;
+  const laneK = (2.303 / TIERS[G.tier].laneT) * CFG.laneScale;
   const nx = G.x + (tx - G.x) * Math.min(1, dt * laneK);
   G.laneVel = (nx - G.x) / Math.max(dt, 1e-4);
   G.x = nx;
@@ -2200,7 +2206,7 @@ function frame(now) {
       showcase: shopOpen && G.state === 'menu',
       dead: G.state === 'dying' || G.state === 'over',
       deadT: G.deadT,
-      invuln: G.invuln,
+      invuln: godMode ? 0 : G.invuln,
       bubble: false,
       balloon: G.bubbleT > 0,
       wings: false,
@@ -2268,6 +2274,58 @@ function frame(now) {
   }
 
   renderer.render(scene, camera);
+  if (tuneApi) tuneApi.onFrame();
+}
+
+/* ---------------- 真机试玩面板（网址后加 #tune） ---------------- */
+let tuneApi = null;
+let godMode = false;
+// 打开页面时带 #tune，或者之后在网址后面补上 #tune，都能打开
+window.addEventListener('hashchange', () => {
+  if (tuneEnabled() && !tuneApi) initTune();
+});
+if (tuneEnabled()) initTune();
+function initTune() {
+  const CFG_KEYS = ['startSpeed', 'maxSpeed', 'accel', 'digestMul', 'intakeMul', 'formTime', 'jumpScale', 'laneScale'];
+  const get = (k) => (CFG_KEYS.includes(k) ? CFG[k] : FOOD_VALUE[k]);
+  const defaults = {};
+  for (const k of [...CFG_KEYS, 'snack', 'milk']) defaults[k] = get(k);
+  const startAt = (d) => {
+    DEBUG_START = d;
+    G.tutorial = false;
+    startGame('run');
+  };
+  let formIdx = 0;
+  tuneApi = mountTune({
+    get,
+    set: (k, v) => {
+      if (CFG_KEYS.includes(k)) CFG[k] = v;
+      else FOOD_VALUE[k] = v;
+    },
+    defaults,
+    stats: () => ({
+      calls: renderer.info.render.calls,
+      px: pixelRatio,
+      tier: TIERS[G.tier].name,
+      F: Math.round(G.F),
+      speed: G.speed.toFixed(1),
+      dist: Math.floor(G.runDist),
+    }),
+    actions: [
+      ['喂到下一档', () => G.state === 'run' && G.tier < 4 && eat(((G.tier + 1) * 100 + 30 - G.F) / (INTAKE[G.tier] * CFG.intakeMul), null)],
+      ['打嗝', () => burp()],
+      ['前面放形态美食', () => G.state === 'run' && world.addPower(FORMS[formIdx++ % FORMS.length], G.lane, G.runDist + 10)],
+      ['无敌 开/关', () => {
+        godMode = !godMode;
+        ui.pop(godMode ? '无敌：开' : '无敌：关', '');
+      }],
+      ['从头开始', () => startAt(0)],
+      ['从 Boss 开始', () => startAt(530)],
+      ['从挑战段开始', () => startAt(1290)],
+      ['从盛宴段开始', () => startAt(1385)],
+      ['大胃王挑战', () => startGame('feast')],
+    ],
+  });
 }
 
 // 预热：先编译所有着色器，避免第一次出现时卡顿
