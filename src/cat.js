@@ -176,6 +176,12 @@ export class Cat {
     this.look = 0;
     this.landT = 0;
     this.wasAir = false;
+    this.biteT = 0;
+  }
+
+  // 吃一口：腮帮子鼓起来、头一点
+  bite() {
+    this.biteT = 0.14;
   }
 
   part(parent, geo, mat, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], outline = 1.07) {
@@ -250,7 +256,7 @@ export class Cat {
     const h = this.head;
     this.part(h, sph, this.furMat, [0, 0, 0], [0, 0, 0], [0.34, 0.3, 0.31]);
     // 腮帮子
-    for (const sx of [-1, 1]) this.part(h, sph, this.furMat, [sx * 0.17, -0.1, -0.05], [0, 0, 0], [0.17, 0.14, 0.17], 1.09);
+    this.cheeks = [-1, 1].map((sx) => this.part(h, sph, this.furMat, [sx * 0.17, -0.1, -0.05], [0, 0, 0], [0.17, 0.14, 0.17], 1.09));
     // 嘴套（燕尾服 / 白猫会是白色）
     for (const sx of [-1, 1]) {
       const m = new THREE.Mesh(sph, this.muzzleMat);
@@ -674,7 +680,10 @@ export class Cat {
     const balled = air && !s.dead && running;
 
     // 步频随速度加快
-    if (running) this.gait = (this.gait + dt * (2.0 + s.speed * 0.07)) % 1;
+    if (running) {
+      if (s.gait !== undefined) this.gait = s.gait;
+      else this.gait = (this.gait + dt * (2.0 + s.speed * 0.07)) % 1;
+    }
 
     // 朝向：菜单时面朝镜头，皮肤商店里慢慢转圈展示
     let targetTurn = s.menu ? Math.PI : 0;
@@ -773,6 +782,12 @@ export class Cat {
       const flick = i === this.earSide ? Math.sin(this.earFlick * Math.PI * 3) * 0.35 * this.earFlick : 0;
       e.rotation.x = -0.1 - sl * 0.7 - (running ? 0.15 : 0) + flick;
     });
+
+    // 吃东西：腮帮子鼓起
+    this.biteT = Math.max(0, this.biteT - dt);
+    const bk2 = Math.sin((this.biteT / 0.14) * Math.PI);
+    for (const c of this.cheeks) c.scale.set(0.17 * (1 + bk2 * 0.35), 0.14 * (1 + bk2 * 0.25), 0.17 * (1 + bk2 * 0.3));
+    this.head.scale.set(1 + bk2 * 0.04, 1 - bk2 * 0.05, 1);
 
     // 眨眼
     this.blinkT -= dt;

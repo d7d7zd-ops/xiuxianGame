@@ -4,18 +4,20 @@ export const QUEST_POOL = [
   { id: 'best', key: 'best', max: true, text: (n) => `单局跑到 ${n} 米`, tiers: [500, 1000, 1600], reward: [20, 35, 55] },
   { id: 'fish', key: 'fish', text: (n) => `收集 ${n} 条小鱼干`, tiers: [80, 160, 260], reward: [20, 35, 50] },
   { id: 'milk', key: 'milk', text: (n) => `喝 ${n} 瓶牛奶`, tiers: [6, 12, 18], reward: [20, 30, 45] },
-  { id: 'giant', key: 'giants', text: (n) => `变身大猫 ${n} 次`, tiers: [1, 2, 3], reward: [25, 40, 60] },
+  { id: 'giant', key: 'giants', text: (n) => `长成巨猫 ${n} 次`, tiers: [1, 2, 3], reward: [25, 40, 60] },
+  { id: 'snack', key: 'snacks', text: (n) => `吃 ${n} 个点心`, tiers: [40, 90, 150], reward: [15, 30, 45] },
+  { id: 'hole', key: 'holes', text: (n) => `钻 ${n} 次猫洞`, tiers: [1, 2, 4], reward: [20, 35, 50] },
   { id: 'jump', key: 'jumps', text: (n) => `跳跃 ${n} 次`, tiers: [40, 80, 140], reward: [15, 25, 40] },
   { id: 'slide', key: 'slides', text: (n) => `下滑 ${n} 次`, tiers: [20, 45, 80], reward: [15, 25, 40] },
   { id: 'smash', key: 'smashTotal', text: (n) => `撞飞 ${n} 个障碍`, tiers: [5, 12, 20], reward: [20, 35, 50] },
-  { id: 'shadow', key: 'shadowPass', text: (n) => `用影遁穿过 ${n} 个障碍`, tiers: [3, 6, 10], reward: [20, 30, 45] },
+  { id: 'burp', key: 'burpClear', text: (n) => `打嗝冲走 ${n} 个障碍`, tiers: [4, 10, 18], reward: [20, 30, 45] },
   { id: 'power', key: 'powers', text: (n) => `拾取 ${n} 个道具`, tiers: [3, 6, 10], reward: [15, 30, 45] },
   { id: 'portal', key: 'portals', text: (n) => `穿过 ${n} 道彩虹门`, tiers: [1, 3, 5], reward: [20, 35, 55] },
   { id: 'runs', key: 'runs', text: (n) => `完成 ${n} 局奔跑`, tiers: [2, 4, 6], reward: [15, 25, 40] },
 ];
 
 export const CHEST_REWARD = 60;
-const KEYS = ['dist', 'best', 'fish', 'milk', 'giants', 'jumps', 'slides', 'smashTotal', 'shadowPass', 'powers', 'portals', 'runs'];
+const KEYS = ['dist', 'best', 'fish', 'milk', 'giants', 'jumps', 'slides', 'smashTotal', 'burpClear', 'snacks', 'holes', 'powers', 'portals', 'runs'];
 
 export function todayStr(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -59,7 +61,12 @@ export class Daily {
   // 跨过午夜就换一批新任务
   ensureToday() {
     const today = todayStr();
-    if (this.data && this.data.date === today) return false;
+    // 今天的任务里如果有已经下线的任务（版本更新后），重新抽一次
+    const valid = this.data && this.data.quests && this.data.quests.every((q) => QUEST_POOL.some((x) => x.id === q.id));
+    if (this.data && this.data.date === today && valid) {
+      for (const k of KEYS) if (this.data.prog[k] === undefined) this.data.prog[k] = 0;
+      return false;
+    }
     const prev = this.data || {};
     const r = rng(hash('dream-kitty-' + today));
     const pool = [...QUEST_POOL];

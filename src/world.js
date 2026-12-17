@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { curve, gradientMap, instantiate, vcBright, vcGlow } from './materials.js';
 import {
   THEMES, THEME_LEN, themeIndexAt, makeTextures, buildDecorLibrary, pickDecor,
-  buildObstacleLibrary, buildPickups, buildPortal, OBSTACLE_BOX,
+  buildObstacleLibrary, buildPickups, buildPortal, OBSTACLE_BOX, buildGate, buildHole, HOLE_LEN,
 } from './themes.js';
 
 export const LANE_X = [-2.2, 0, 2.2];
@@ -12,6 +12,12 @@ const TILE_COUNT = 9;
 const TRACK_W = 6.9;
 const ROLL_SPEED = 5; // 滚球自己的速度（叠加在世界速度上迎面而来）
 const ROLL_Y = 0.4;
+// 节奏：背景音乐 112 BPM，关卡按"拍"来排
+export const BEAT = 60 / 112;
+const HALF_BEAT = BEAT / 2;
+// 美食：饱腹值
+export const FOOD_VALUE = { snack: 8, milk: 35, cake: 100 };
+const FOOD_HALO = { snack: '#ffb6dc', milk: '#4fb8ff', cake: '#ffd24a' };
 export const POWER_COLORS = {
   bubble: '#6cc6ff', yarn: '#ff7fb6', heart: '#ff4f7b', bell: '#ffd24a',
   catnip: '#7ee06a', wings: '#ffffff', box: '#e0a865', can: '#5bb6ff',
@@ -36,10 +42,59 @@ export class World {
     this.portalTpl = buildPortal();
     this.pools = new Map();
     this.haloGeo = new THREE.RingGeometry(0.45, 0.62, 32);
+    this.gateTpl = buildGate();
+    this.holeTpl = { candy: buildHole('candy'), forest: buildHole('forest'), cloud: buildHole('cloud') };
+    this.doorGeo = new THREE.PlaneGeometry(1.84, 2.5);
+    this.doorTex = { 2: this.makeDoorTex(2), 3: this.makeDoorTex(3) };
     this.fishOutlineMat = curve(new THREE.MeshBasicMaterial({ color: '#fff6d2', side: THREE.BackSide }));
 
     this.buildTiles();
     this.reset();
+  }
+
+  // 尺寸门的门板：画着需要的体型
+  makeDoorTex(req) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 348;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, 348);
+    grad.addColorStop(0, req === 2 ? 'rgba(255,214,120,0.92)' : 'rgba(255,140,190,0.92)');
+    grad.addColorStop(1, req === 2 ? 'rgba(255,170,60,0.92)' : 'rgba(200,110,255,0.92)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(8, 8, 240, 332, 28);
+    else ctx.rect(8, 8, 240, 332);
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    // 大猫头剪影
+    const cx = 128, cy = 150, r = req === 2 ? 62 : 78;
+    ctx.fillStyle = '#2b1d3a';
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.95, cy - r * 0.2);
+    ctx.lineTo(cx - r * 0.75, cy - r * 1.15);
+    ctx.lineTo(cx - r * 0.25, cy - r * 0.75);
+    ctx.lineTo(cx + r * 0.25, cy - r * 0.75);
+    ctx.lineTo(cx + r * 0.75, cy - r * 1.15);
+    ctx.lineTo(cx + r * 0.95, cy - r * 0.2);
+    ctx.arc(cx, cy, r, 0, Math.PI);
+    ctx.fill();
+    ctx.fillStyle = '#ffe27a';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.38, cy - r * 0.05, r * 0.16, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + r * 0.38, cy - r * 0.05, r * 0.16, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 54px "ZCOOL KuaiLe", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(req === 2 ? '大猫' : '巨猫', 128, 290);
+    ctx.font = 'bold 30px "PingFang SC", sans-serif';
+    ctx.fillText('才能撞开', 128, 326);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   }
 
   /* ---------- 对象池 ---------- */
@@ -104,6 +159,8 @@ export class World {
     const base = Math.floor(start / TILE_LEN) * TILE_LEN;
     this.decorCursor = start - 15;
     this.spawnCursor = start + 40;
+    this.challengeAt = new Set();
+    this.rowFood = 'fish';
     this.portalNext = Math.floor(start / THEME_LEN) + 1;
     this.tiles.forEach((t, i) => {
       t.userData.d0 = base + (i - 1) * TILE_LEN;
@@ -169,16 +226,20 @@ export class World {
     return e;
   }
 
-  // 牛奶瓶：每喝够一定数量就会变身大猫
-  addMilk(lane, d, y = 0.75) {
-    const obj = this.obtain('milk', () => {
+  // 美食：snack 小点心 / milk 牛奶 / cake 金色大蛋糕。value 是饱腹值
+  addFood(type, lane, d, y = 0.75, value = FOOD_VALUE[type]) {
+    const th = THEMES[themeIndexAt(d)].id;
+    const vi = type === 'snack' ? rndi(3) : 0;
+    const key = type === 'snack' ? `food:snack:${th}:${vi}` : 'food:' + type;
+    const obj = this.obtain(key, () => {
       const g = new THREE.Group();
-      const inner = instantiate(this.pick.milk, vcBright);
-      inner.scale.setScalar(1.8);
+      const tpl = type === 'snack' ? this.pick.snack[th][vi] : this.pick[type];
+      const inner = instantiate(tpl, vcBright);
+      inner.scale.setScalar({ snack: 1.25, milk: 1.8, cake: 1.6 }[type]);
       g.add(inner);
-      const halo = new THREE.Mesh(this.haloGeo, curve(new THREE.MeshBasicMaterial({ color: '#4fb8ff', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false })));
+      const halo = new THREE.Mesh(this.haloGeo, curve(new THREE.MeshBasicMaterial({ color: FOOD_HALO[type], transparent: true, opacity: type === 'snack' ? 0.45 : 0.75, blending: THREE.AdditiveBlending, depthWrite: false })));
       halo.rotation.x = -Math.PI / 2;
-      halo.scale.setScalar(1.05);
+      halo.scale.setScalar(type === 'cake' ? 1.4 : type === 'milk' ? 1.05 : 0.7);
       halo.frustumCulled = false;
       g.add(halo);
       g.userData.inner = inner;
@@ -186,8 +247,47 @@ export class World {
       return g;
     });
     obj.position.set(LANE_X[lane], y, 0);
-    const e = { kind: 'milk', lane, d, y, obj, alive: true, magnet: false };
+    const e = { kind: 'food', food: type, value, lane, d, y, obj, alive: true, magnet: false, feast: !!this.feastRow };
     this.entities.push(e);
+    return e;
+  }
+
+  // 被撞掉档时，饱腹值变成点心洒在前方，可以抢回来
+  spill(runDist, count, valueEach) {
+    for (let i = 0; i < count; i++) {
+      const e = this.addFood('snack', rndi(3), runDist + 6 + i * (9 / Math.max(1, count - 1)) + rnd(-0.5, 0.5), 0.75, valueEach);
+      e.spill = true;
+      e.spillT = 0;
+    }
+  }
+
+  // 尺寸门：req 是需要的体型档位（2 大猫 / 3 巨猫）
+  addGate(lane, d, req, themeId) {
+    const obj = this.obtain(`gate:${req}`, () => {
+      const g = instantiate(this.gateTpl);
+      const door = new THREE.Mesh(this.doorGeo, curve(new THREE.MeshBasicMaterial({ map: this.doorTex[req], transparent: true })));
+      door.position.set(0, 1.3, 0);
+      door.frustumCulled = false;
+      g.add(door);
+      return g;
+    });
+    obj.position.set(LANE_X[lane], 0, 0);
+    obj.rotation.set(0, 0, 0);
+    const e = { kind: 'obs', type: 'gate', req, lane, d, x: LANE_X[lane], y: 0, obj, box: OBSTACLE_BOX.gate, alive: true };
+    this.entities.push(e);
+    return e;
+  }
+
+  // 猫洞：从 d 开始，往前 HOLE_LEN 米，里面有奖励
+  addHole(lane, d, themeId) {
+    const obj = this.obtain(`hole:${themeId}`, () => instantiate(this.holeTpl[themeId]));
+    obj.position.set(LANE_X[lane], 0, 0);
+    obj.rotation.set(0, 0, 0);
+    const e = { kind: 'obs', type: 'hole', lane, d, len: HOLE_LEN, x: LANE_X[lane], y: 0, obj, box: OBSTACLE_BOX.hole, alive: true };
+    this.entities.push(e);
+    // 洞里的奖励：一串小鱼干 + 一瓶牛奶
+    for (let i = 0; i < 5; i++) this.addFish(lane, d + 1.5 + i * 2.0, 0.55);
+    this.addFood('milk', lane, d + HOLE_LEN - 0.8, 0.7);
     return e;
   }
 
@@ -292,7 +392,7 @@ export class World {
     }
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
-      if (!e.alive || e.d < runDist - 10) {
+      if (!e.alive || e.d + (e.len || 0) < runDist - 10) {
         this.release(e.obj);
         this.entities.splice(i, 1);
         continue;
@@ -314,17 +414,24 @@ export class World {
       if (e.kind === 'obs') {
         this.animateObstacle(e, z, dt, t, runDist);
         // 障碍物越过小猫后沉入地面，避免挡住镜头
-        if (z > 1.2) e.obj.position.y -= (z - 1.2) * (z - 1.2) * 0.5;
+        const zs = z - (e.len || 0);
+        if (zs > 1.2) e.obj.position.y -= (zs - 1.2) * (zs - 1.2) * 0.5;
       } else if (e.kind === 'fish') {
         // 小鱼干：侧身对着镜头摇摆游动，而不是整圈旋转
         e.obj.rotation.y = Math.sin(t * 2.2 + e.d * 0.7) * 0.55;
         e.obj.rotation.z = Math.sin(t * 6 + e.d) * 0.12;
         e.obj.position.y = e.y + Math.sin(t * 4 + e.d) * 0.08;
-      } else if (e.kind === 'milk') {
+      } else if (e.kind === 'food') {
         const inner = e.obj.userData.inner;
-        inner.rotation.y = t * 2.5;
+        inner.rotation.y = t * 2.5 + e.d;
         inner.rotation.z = Math.sin(t * 5 + e.d) * 0.15;
-        e.obj.position.y = e.y + Math.sin(t * 3.5 + e.d) * 0.1;
+        let y = e.y + Math.sin(t * 3.5 + e.d) * 0.1;
+        if (e.spill && e.spillT < 0.6) {
+          // 洒出来的点心先蹦一下再落地
+          e.spillT += dt;
+          y += Math.sin((e.spillT / 0.6) * Math.PI) * 1.6;
+        }
+        e.obj.position.y = y;
         e.obj.userData.halo.position.y = -e.obj.position.y + 0.04;
         e.obj.userData.halo.scale.setScalar(1.05 + Math.sin(t * 5 + e.d) * 0.15);
       } else if (e.kind === 'power') {
@@ -368,11 +475,20 @@ export class World {
     }
   }
 
-  /* ---------- 关卡生成（难度刻意设计得很温和） ---------- */
+  /* ---------- 关卡生成：按拍子排，难度刻意设计得很温和 ---------- */
+  // 每排之间隔几拍：开局 5 拍、中期 4 拍、1500 米后 3 拍
+  beatsAt(d) {
+    if (d < 400) return 5 + (Math.random() < 0.3 ? 1 : 0);
+    if (d < 1500) return 4 + (Math.random() < 0.3 ? 1 : 0);
+    return 3 + (Math.random() < 0.25 ? 1 : 0);
+  }
+
   generateRow(d, game) {
     const th = THEMES[themeIndexAt(d)].id;
     const diff = Math.min(1, d / 2600); // 0 → 1
-    const gap = THREE.MathUtils.lerp(27, 17, diff) + rnd(0, 6);
+    const speed = game.projSpeed(d);
+    this.step = Math.max(2.2, HALF_BEAT * speed); // 美食串：半拍一个
+    const gapFor = (beats) => beats * BEAT * speed;
 
     if (this.nearBoundary(d)) {
       this.spawnCursor += 12;
@@ -381,34 +497,71 @@ export class World {
 
     // 新手引导：首次游玩时按顺序教学
     if (game.tutorial && d < 200) {
+      this.rowFood = 'fish';
       this.tutorialRow(d, th);
       return;
     }
 
     const lanes = [0, 1, 2];
     const others = (l) => lanes.filter((x) => x !== l);
+    const local = d % 500;
 
-    if (Math.random() < 0.11 && d > 120) {
-      // 道具行
+    // 盛宴段（每个梦境 395–478 米）：美食风暴 + 整排障碍墙，冲怪兽猫的高潮
+    if (local >= 395 && local < 478) {
+      this.rowFood = 'snack';
+      this.snackValue = 18; // 盛宴的点心更顶饱
+      this.feastRow = true; // 盛宴里的美食不受"越大越吃不下"的限制
+      const wall = Math.random() < 0.6;
+      if (wall) for (const l of lanes) if (Math.random() < 0.7) this.addObstacle(Math.random() < 0.6 ? 'low' : 'block', l, d, th);
+      for (const l of lanes) this.trail(l, d - 8, 5);
+      this.snackValue = 0;
+      if (Math.random() < 0.75) this.addFood('cake', rndi(3), d + 6, 1.6);
+      this.feastRow = false;
+      this.spawnCursor += gapFor(3);
+      return;
+    }
+
+    // 挑战段（300–390 米）：尺寸门 / 猫洞 / 第三条路，三选一
+    if (local >= 300 && local < 390 && d > 280 && !this.challengeAt.has(Math.floor(d / 500) * 10 + (local < 345 ? 0 : 1))) {
+      this.challengeAt.add(Math.floor(d / 500) * 10 + (local < 345 ? 0 : 1));
+      const order = [...lanes].sort(() => Math.random() - 0.5);
+      const req = d > 1200 && Math.random() < 0.5 ? 3 : 2;
+      this.addGate(order[0], d, req, th);
+      this.addHole(order[1], d - 2, th);
+      // 第三条路：钻横杆或者跳矮墙
+      this.addObstacle(Math.random() < 0.5 ? 'high' : 'low', order[2], d, th);
+      // 门后面的奖励
+      this.rowFood = 'snack';
+      this.trail(order[0], d + 2, 4);
+      this.spawnCursor += Math.max(gapFor(this.beatsAt(d)), HOLE_LEN + 10);
+      return;
+    }
+
+    // 普通排：三成多的美食串是点心，其余是小鱼干
+    this.rowFood = Math.random() < 0.35 ? 'snack' : 'fish';
+
+    if (Math.random() < 0.1 && d > 120) {
+      // 道具行（纸箱只在小猫时出现）
       const lane = rndi(3);
       let type = pick(['bubble', 'bubble', 'yarn', 'yarn', 'bell', 'bell', 'catnip', 'wings', 'wings', 'box', 'box', 'can']);
+      if (type === 'box' && game.tier > 0) type = 'bell';
       if (game.hearts < game.maxHearts && Math.random() < 0.4) type = 'heart';
       this.addPower(type, lane, d);
-      this.fishLine((lane + 1 + rndi(2)) % 3, d - 6, 5);
-      this.spawnCursor += gap;
+      this.trail((lane + 1 + rndi(2)) % 3, d - 6, 5);
+      this.spawnCursor += gapFor(this.beatsAt(d));
       return;
     }
 
     const patterns = [
       {
-        // 单个障碍 + 旁边一排小鱼干
+        // 单个障碍 + 旁边一串美食
         w: 30,
         f: () => {
           const type = pick(['low', 'low', 'high', 'block']);
           const lane = rndi(3);
           this.addObstacle(type, lane, d, th);
-          if (type === 'low' && Math.random() < 0.6) this.fishArc(lane, d, game.speed);
-          else this.fishLine(pick(others(lane)), d - 5, 5);
+          if (type === 'low' && Math.random() < 0.6) this.arc(lane, d, speed);
+          else this.trail(pick(others(lane)), d - 5, 5);
         },
       },
       {
@@ -420,31 +573,31 @@ export class World {
             const type = diff > 0.35 && Math.random() < 0.35 ? pick(['low', 'high', 'pit']) : 'block';
             this.addObstacle(type, l, d, th);
           }
-          this.fishLine(free, d - 6, 6);
+          this.trail(free, d - 6, 6);
         },
       },
       {
-        // 整排矮墙或整排横杆：全体跳 / 全体滑
+        // 整排矮墙或整排横杆：全体跳 / 全体滑（大体型直接撞过去）
         w: diff > 0.15 ? 10 : 0,
         f: () => {
           const type = Math.random() < 0.55 ? 'low' : 'high';
           for (const l of lanes) this.addObstacle(type, l, d, th);
-          if (type === 'low') this.fishArc(1, d, game.speed);
-          else this.fishLine(1, d - 2, 3, 0.35);
+          if (type === 'low') this.arc(1, d, speed);
+          else this.trail(1, d - 2, 3, 0.35);
         },
       },
       {
-        // 坑：一开始只有一个，后面可能整排都是坑，必须跳
+        // 坑
         w: d > 150 ? 12 : 0,
         f: () => {
           const n = diff > 0.3 && Math.random() < 0.35 ? 3 : diff > 0.12 && Math.random() < 0.5 ? 2 : 1;
           const ls = [...lanes].sort(() => Math.random() - 0.5).slice(0, n);
           for (const l of ls) this.addObstacle('pit', l, d, th);
-          this.fishArc(ls[0], d, game.speed);
+          this.arc(ls[0], d, speed);
         },
       },
       {
-        // 迎面滚来的球：跳过或者换道
+        // 迎面滚来的球
         w: d > 280 ? 11 : 0,
         f: () => {
           const lane = rndi(3);
@@ -452,28 +605,28 @@ export class World {
           if (diff > 0.3 && Math.random() < 0.4) {
             const l2 = pick(others(lane));
             this.addObstacle('block', l2, d - 4, th);
-            this.fishLine(others(lane).find((x) => x !== l2), d - 8, 5);
+            this.trail(others(lane).find((x) => x !== l2), d - 8, 5);
           } else {
-            this.fishLine(pick(others(lane)), d - 8, 5);
+            this.trail(pick(others(lane)), d - 8, 5);
           }
         },
       },
       {
-        // 在两条跑道之间晃来晃去的小家伙，第三条跑道是安全的
+        // 在两条跑道之间晃来晃去的小家伙
         w: d > 420 ? 10 : 0,
         f: () => {
           const a = rndi(2);
           this.addObstacle('sway', a, d, th);
-          this.fishLine(a === 0 ? 2 : 0, d - 6, 6);
+          this.trail(a === 0 ? 2 : 0, d - 6, 6);
         },
       },
       {
-        // 只有小鱼干的"喘息"行，在跑道间蛇形
+        // "喘息"行：美食在跑道间蛇形
         w: 9,
         f: () => {
           let lane = rndi(3);
           for (let i = 0; i < 8; i++) {
-            this.addFish(lane, d - 8 + i * 2.2);
+            this.item(lane, d - 8 + i * this.step);
             if (i % 3 === 2) lane = Math.max(0, Math.min(2, lane + (Math.random() < 0.5 ? -1 : 1)));
           }
         },
@@ -487,12 +640,33 @@ export class World {
         break;
       }
     }
-    if (d > 60 && Math.random() < 0.42 && game.giantT <= 0) {
-      const lane = rndi(3);
-      // 偶尔挂在半空，要跳起来才够得着
-      this.addMilk(lane, d + 8 + rnd(0, 3), Math.random() < 0.25 ? 1.8 : 0.75);
+    // 牛奶：大约每 3 排一瓶，偶尔挂在半空
+    if (d > 60 && Math.random() < 0.25) {
+      this.addFood('milk', rndi(3), d + 8 + rnd(0, 3), Math.random() < 0.25 ? 1.8 : 0.75);
     }
-    this.spawnCursor += gap;
+    // 金色大蛋糕：稀有，常在难拿的位置
+    if (d > 250 && Math.random() < 0.04) this.addFood('cake', rndi(3), d + 4, 2.0);
+    this.spawnCursor += gapFor(this.beatsAt(d));
+  }
+
+  // 按当前排的类型放一个小鱼干或点心
+  item(lane, d, y = 0.6) {
+    if (this.rowFood === 'snack') this.addFood('snack', lane, d, y + 0.15, this.snackValue || FOOD_VALUE.snack);
+    else this.addFish(lane, d, y);
+  }
+
+  trail(lane, d0, n, y = 0.6) {
+    for (let i = 0; i < n; i++) this.item(lane, d0 + i * (this.step || 2.2), y);
+  }
+
+  arc(lane, dCenter, speed) {
+    const air = 0.7;
+    const half = (speed * air) / 2;
+    for (let i = -2; i <= 2; i++) {
+      const x = (i / 2.5) * half;
+      const h = 1.55 * (1 - (x / half) ** 2);
+      this.item(lane, dCenter + x, 0.6 + h);
+    }
   }
 
   tutorialRow(d, th) {

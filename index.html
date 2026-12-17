@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>梦游小黑猫</title>
-  <meta name="claude:search" content="梦游小黑猫是一款手机竖屏 3D 跑酷小游戏，玩家用滑动手势控制一只戴红项圈的黑色小猫在糖果王国、月光蘑菇林、云端天空城三个童话场景里奔跑。上滑跳跃、下滑钻过、左右滑换道，双击屏幕发动影遁穿越障碍，还能乘梦境泡泡在空中漂浮、用毛线球吸小鱼干。类似无尽跑酷游戏，画面是粉彩卡通风格。" />
+  <meta name="claude:search" content="梦游小黑猫是一款手机竖屏 3D 跑酷小游戏，玩家用滑动手势控制一只戴红项圈的黑色小猫在糖果王国、月光蘑菇林、云端天空城三个童话场景里奔跑。上滑跳跃、下滑钻过、左右滑换道，边跑边吃美食一档档长大成怪兽猫、撞飞障碍，双击屏幕打嗝放出冲击波，还能乘梦境泡泡在空中漂浮、用毛线球吸小鱼干。类似无尽跑酷游戏，画面是粉彩卡通风格。" />
   <meta name="theme-color" content="#ff9fd8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -39,18 +39,22 @@
           </button>
         </div>
       </div>
-      <div id="milk" class="milk" aria-label="牛奶：喝够就能变身大猫">
-        <svg viewBox="0 0 24 32" aria-hidden="true"><path d="M8 2h8v5l3 4v17a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V11l3-4z" fill="#fffdf8" stroke="#3b2a55" stroke-width="1.8" stroke-linejoin="round"/><rect x="5.5" y="15" width="13" height="7" fill="#8fd0ff"/><rect x="8" y="1" width="8" height="4" rx="1" fill="#ff7fb6"/></svg>
-        <span class="pips"></span>
+      <div id="belly" class="belly" aria-label="饱腹值：吃美食长大">
+        <svg class="face" viewBox="0 0 40 36" aria-hidden="true"><path d="M5 15 6 2l9 7q5-2 10 0l9-7 1 13q5 7 0 13-5 7-15 7T5 28q-5-6 0-13z" fill="#1d1a24" stroke="#c3b2ff" stroke-width="2.4" stroke-linejoin="round"/><ellipse cx="14" cy="19" rx="3" ry="3.4" fill="#d8f564"/><ellipse cx="26" cy="19" rx="3" ry="3.4" fill="#d8f564"/><ellipse cx="20" cy="25" rx="1.6" ry="1.1" fill="#ff8fb5"/></svg>
+        <span class="segs"><i></i><i></i><i></i><i></i><i></i></span>
+        <b class="tname">小猫</b>
       </div>
       <div id="powers"></div>
-      <button data-ui id="btnSkill" aria-label="影遁">
+      <button data-ui id="btnSkill" aria-label="打嗝">
         <span class="ring"></span>
         <svg class="ico" viewBox="0 0 64 64" aria-hidden="true">
-          <path d="M14 52c0-14 4-24 10-28l-3-12 9 8h4l9-8-3 12c6 4 10 14 10 28z" fill="#1d1a24"/>
-          <circle cx="26" cy="33" r="3.2" fill="#d8f564"/><circle cx="38" cy="33" r="3.2" fill="#d8f564"/>
+          <path d="M10 50c0-13 4-22 10-26l-3-11 9 7h4l9-7-3 11c6 4 10 13 10 26z" fill="#1d1a24"/>
+          <path d="M23 31q3-3 6 0M35 31q3-3 6 0" fill="none" stroke="#d8f564" stroke-width="2.6" stroke-linecap="round"/>
+          <ellipse cx="32" cy="41" rx="5" ry="4" fill="#ff8fb5"/>
+          <circle cx="50" cy="16" r="7" fill="#bfe8ff" stroke="#fff" stroke-width="2"/><circle cx="58" cy="8" r="4" fill="#bfe8ff" stroke="#fff" stroke-width="1.6"/>
         </svg>
-        <span class="lbl">影遁</span>
+        <span class="lbl">打嗝</span>
+        <span class="sub" id="burpRange"></span>
       </button>
     </div>
 
@@ -90,10 +94,13 @@
           <li><i class="g-up"></i>上滑 跳跃</li>
           <li><i class="g-down"></i>下滑 钻过</li>
           <li><i class="g-side"></i>左右滑 换道</li>
-          <li><i class="g-tap"></i>双击 影遁</li>
+          <li><i class="g-tap"></i>双击 打嗝</li>
         </ul>
         <ul class="feat">
-          <li><b class="c-shadow">影遁</b>吃小鱼干攒满能量后，双击屏幕或点右下角按钮，小黑猫化身影子 4 秒，可以直接穿过障碍，穿越一次额外加分。</li>
+          <li><b class="c-milk">吃美食长大</b>点心、牛奶、金色大蛋糕会让饱腹条上涨，小猫一档一档长大：小猫 → 圆猫 → 大猫 → 巨猫 → 怪兽猫。越大越能撞：圆猫撞碎矮墙和滚球，大猫撞飞几乎所有障碍，巨猫连旁边跑道的也能踩扁，怪兽猫无敌还会自动吸美食。不吃东西会慢慢消化变小，越大消化越快。</li>
+          <li><b class="c-heart">体型就是护甲</b>大体型被撞只会掉一档，掉下来的点心洒在前面，抢回来能补回一半；只有小猫被撞才扣心。</li>
+          <li><b class="c-shadow">打嗝</b>吃饱后双击屏幕或点右下角，把肚子一口气喷出去：冲击波冲走前方障碍，小猫也变回原来大小。</li>
+          <li><b class="c-side">尺寸门和猫洞</b>门上写着要多大才撞得开，撞开有大奖励；猫洞只有小猫、圆猫钻得进，里面藏着小鱼干和牛奶。</li>
           <li><b class="c-bubble">梦境泡泡</b>钻进泡泡飘到空中，沿着天上的小鱼干航线收集，地上的障碍全都碰不到。</li>
           <li><b class="c-yarn">魔法毛线球</b>9 秒内附近的小鱼干会自己飞过来。</li>
           <li><b class="c-portal">彩虹传送门</b>每跑 500 米穿过一道彩虹门，进入下一个童话场景：糖果王国 → 月光蘑菇林 → 云端天空城。</li>
@@ -104,10 +111,9 @@
           <li><b class="c-wing">天使翅膀</b>12 秒内跳到空中还能再上滑一次，二段跳。</li>
           <li><b class="c-box">纸箱护盾</b>猫猫最爱的纸箱，能替你挡下一次碰撞。</li>
           <li><b class="c-can">鱼罐头</b>前方三条跑道立刻下一场小鱼干雨。</li>
-          <li><b class="c-milk">牛奶变身</b>路上的牛奶瓶喝够 6 瓶，小猫就会变成一只大猫，持续 7 秒：跑得更快，三条跑道上的障碍一撞就飞，坑直接一脚跨过。变身时再喝到牛奶能延长时间。</li>
           <li><b class="c-daily">每日任务</b>每天 0 点刷新 3 个任务（简单、普通、困难各一个），完成后领小鱼干；三个都领完还能开宝箱。</li>
           <li><b class="c-board">排行榜</b>本机榜记录你最好的 10 局；在线榜在分享出去的网页版里可用，大家比拼各自的最高分。</li>
-          <li><b class="c-ach">成就</b>一共 23 个成就，在主页"成就"里查看进度。</li>
+          <li><b class="c-ach">成就</b>一共 25 个成就，在主页"成就"里查看进度。</li>
           <li><b class="c-skin">皮肤商店</b>每局收集的小鱼干会存进钱包，在主页"皮肤商店"里解锁 7 款新皮肤，可以先试穿再购买。</li>
           <li><b class="c-obs">各种障碍</b>矮墙和坑要跳过，横杆要钻过，大礼盒要绕开；迎面滚来的球可以跳过也可以换道；晃来晃去的小家伙只在两条跑道之间游走，第三条路最安全。</li>
           <li><b class="c-audio">声音</b>主页右上角和暂停菜单里可以分别开关背景音乐和音效（电脑上按 M 切换音乐）。</li>

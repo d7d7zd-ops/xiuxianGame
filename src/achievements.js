@@ -15,15 +15,17 @@ export const ACHIEVEMENTS = [
   { id: 'jumper', name: '弹跳毛球', desc: '单局跳跃 50 次', glyph: '跳', c: '#6cc6ff', test: (r) => r.jumps >= 50 },
   { id: 'slider', name: '滑铲高手', desc: '单局下滑 30 次', glyph: '滑', c: '#4fb8ff', test: (r) => r.slides >= 30 },
   { id: 'double', name: '会飞的猫', desc: '戴着天使翅膀完成一次二段跳', glyph: '翼', c: '#8fd6ff', test: (r) => r.doubleJumps >= 1 },
-  { id: 'shadow10', name: '影子大师', desc: '单局用影遁穿过 10 个障碍', glyph: '影', c: '#8f5bff', test: (r) => r.shadowPass >= 10 },
+  { id: 'shadow10', name: '一嗝千里', desc: '一次打嗝冲走 10 个障碍', glyph: '嗝', c: '#7ab8e8', test: (r) => r.burpBest >= 10 },
   { id: 'smash5', name: '猫薄荷狂热', desc: '一次猫薄荷冲刺撞飞 5 个障碍', glyph: '撞', c: '#5cc95a', test: (r) => r.smashBest >= 5 },
   { id: 'box', name: '纸箱真香', desc: '让纸箱替你挡下一次碰撞', glyph: '箱', c: '#c99a62', test: (r) => r.boxBlocks >= 1 },
   { id: 'clean500', name: '毫发无伤', desc: '连续 500 米没有受伤', glyph: '安', c: '#7ee8b0', test: (r) => r.cleanBest >= 500 },
   { id: 'close3', name: '好险好险', desc: '单局 3 次侧面擦过障碍', glyph: '险', c: '#ff9f80', test: (r) => r.bumps >= 3 },
   { id: 'collector', name: '道具达人', desc: '收集过全部 8 种道具', glyph: '宝', c: '#ff6b8b', test: (r, l) => l.powers.length >= 8 },
   { id: 'revive', name: '九命猫', desc: '用小鱼干续命一次', glyph: '命', c: '#ff4f7b', test: (r) => r.revived },
-  { id: 'giant', name: '巨猫出动', desc: '喝够牛奶，第一次变身大猫', glyph: '巨', c: '#ffb020', test: (r) => r.giants >= 1 },
-  { id: 'rampage', name: '横冲直撞', desc: '一次变身撞飞 12 个障碍', glyph: '轰', c: '#ff6b3d', test: (r) => r.giantSmashBest >= 12 },
+  { id: 'round', name: '圆滚滚', desc: '吃美食第一次长大一档', glyph: '圆', c: '#ffb6dc', test: (r) => r.maxTier >= 1 },
+  { id: 'giant', name: '巨猫出动', desc: '第一次长成巨猫', glyph: '巨', c: '#ffb020', test: (r) => r.giants >= 1 },
+  { id: 'monster', name: '怪兽来袭', desc: '第一次变成怪兽猫', glyph: '兽', c: '#ff6b3d', test: (r) => r.monsters >= 1 },
+  { id: 'rampage', name: '横冲直撞', desc: '保持大猫以上不掉档，撞飞 12 个障碍', glyph: '轰', c: '#e8508f', test: (r) => r.giantSmashBest >= 12 },
   { id: 'fashion', name: '时尚喵', desc: '在皮肤商店解锁第一款新皮肤', glyph: '衣', c: '#a46bff', test: (r, l) => l.skins >= 2 },
   { id: 'wardrobe', name: '衣橱满满', desc: '解锁全部 8 款皮肤', glyph: '橱', c: '#ff7fb6', test: (r, l) => l.skins >= 8 },
   { id: 'score5k', name: '梦境之星', desc: '单局得分超过 5000', glyph: '星', c: '#ffcf3a', test: (r) => r.score >= 5000 },
@@ -46,7 +48,7 @@ function save(key, v) {
 export function newRun() {
   return {
     over: false, dist: 0, fish: 0, score: 0, jumps: 0, slides: 0, doubleJumps: 0,
-    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
+    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, snacks: 0, maxTier: 0, monsters: 0, burpClear: 0, burpBest: 0, holes: 0, gates: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
     combo: 0, maxCombo: 0, cleanFrom: 0, cleanBest: 0, themes: new Set([0]),
   };
 }

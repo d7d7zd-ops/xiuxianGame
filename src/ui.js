@@ -7,12 +7,10 @@ const HEART_SVG =
 const POWERS = {
   bubble: { name: '梦境泡泡', c: '#6cc6ff' },
   yarn: { name: '毛线磁铁', c: '#ff7fb6' },
-  shadow: { name: '影遁中', c: '#8f5bff' },
   bell: { name: '双倍小鱼干', c: '#ffc93c' },
   catnip: { name: '猫薄荷冲刺', c: '#5cc95a' },
   wings: { name: '天使翅膀', c: '#8fd6ff' },
   box: { name: '纸箱护盾', c: '#c99a62' },
-  giant: { name: '大猫变身', c: '#ffb020' },
 };
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,11 +77,34 @@ export class UI {
     this.set('fish', fish, (v) => (this.el.fish.textContent = v));
   }
 
-  energy(e, active) {
-    const v = Math.round(e);
+  // 打嗝按钮：饱腹值 ≥ 100 才能用，显示能冲多远
+  burpBtn(F, active, per100) {
+    const v = Math.round(Math.min(100, F / 5));
     this.set('energy', v, (x) => this.el.skill.style.setProperty('--e', x));
-    this.set('ready', e >= 100 && !active, (x) => this.el.skill.classList.toggle('ready', x));
+    this.set('ready', F >= 100 && !active, (x) => this.el.skill.classList.toggle('ready', x));
     this.set('active', active, (x) => this.el.skill.classList.toggle('active', x));
+    this.set('burpR', F >= 100 ? Math.round((F / 100) * per100) : 0, (m) => ($('burpRange').textContent = m ? `${m} 米` : ''));
+  }
+
+  // 饱腹条：5 段，当前档位名，快掉档时闪红
+  belly(F, tier, name, warn) {
+    if (!this.bellySegs) {
+      this.bellyEl = $('belly');
+      this.bellySegs = [...this.bellyEl.querySelectorAll('.segs i')];
+      this.bellyName = this.bellyEl.querySelector('.tname');
+    }
+    const q = Math.round(F / 2); // 每 2 点刷新一次 DOM
+    this.set('bellyF', q, () => {
+      this.bellySegs.forEach((seg, i) => seg.style.setProperty('--p', Math.max(0, Math.min(1, (F - i * 100) / 100)) * 100 + '%'));
+    });
+    this.set('bellyT', tier, () => {
+      this.bellyName.textContent = name;
+      this.bellyEl.dataset.tier = tier;
+      this.bellyEl.classList.remove('bump');
+      void this.bellyEl.offsetWidth;
+      this.bellyEl.classList.add('bump');
+    });
+    this.set('bellyW', warn, (w) => this.bellyEl.classList.toggle('warn', w));
   }
 
   power(key, frac) {

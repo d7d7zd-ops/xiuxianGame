@@ -373,6 +373,45 @@ export const OBSTACLE_BOX = {
 
 export const OBSTACLE_TYPES = ['low', 'high', 'block', 'pit', 'roll', 'sway'];
 
+// 尺寸门：彩虹拱门 + 门板（门板贴图在 world.js 里按需求体型画）
+OBSTACLE_BOX.gate = { hw: 0.9, hd: 0.3, y0: 0, y1: 3.2 };
+export function buildGate() {
+  const lit = [];
+  for (const sx of [-1, 1]) {
+    lit.push({ g: G.cyl, c: '#fff7fb', p: [sx * 1.0, 1.3, 0], s: [0.16, 2.6, 0.16] });
+    lit.push({ g: G.sphere, c: '#ffd36e', p: [sx * 1.0, 2.7, 0], s: 0.2 });
+    lit.push({ g: G.cyl, c: '#ffe9f3', p: [sx * 1.0, 0.08, 0], s: [0.24, 0.16, 0.24] });
+  }
+  const glow = RAINBOW.map((c, i) => ({ g: torusArc(1.12 - i * 0.07, 0.04), c, p: [0, 2.55, 0] }));
+  return makeProp(lit, glow);
+}
+
+// 猫洞：一串小拱门组成的通道，只有小猫、圆猫钻得进去
+export const HOLE_LEN = 12;
+OBSTACLE_BOX.hole = { hw: 0.9, hd: 0.4, y0: 0, y1: 1.8 };
+export function buildHole(theme) {
+  const col = { candy: '#ffb6dc', forest: '#7ee8b0', cloud: '#ffffff' }[theme];
+  const col2 = { candy: '#ff7fb6', forest: '#62f5ff', cloud: '#8fd6ff' }[theme];
+  const lit = [];
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const z = -(i / (n - 1)) * HOLE_LEN;
+    lit.push({ g: torusArc(0.95, 0.12), c: i % 2 ? col : col2, p: [0, 0.15, z] });
+    for (const sx of [-1, 1]) lit.push({ g: G.cyl, c: i % 2 ? col : col2, p: [sx * 0.95, 0.08, z], s: [0.12, 0.16, 0.12] });
+  }
+  // 入口的猫耳朵招牌
+  for (const sx of [-1, 1]) lit.push({ g: G.cone, c: col2, p: [sx * 0.55, 1.25, 0], r: [0, 0, -sx * 0.35], s: [0.22, 0.35, 0.12] });
+  lit.push({ g: G.box, c: '#fff7fb', p: [0, 1.22, 0.05], s: [0.9, 0.26, 0.06] });
+  const glow = [
+    { g: G.sphere, c: '#3b2a55', p: [-0.15, 1.24, 0.09], s: [0.035, 0.045, 0.01] },
+    { g: G.sphere, c: '#3b2a55', p: [0.15, 1.24, 0.09], s: [0.035, 0.045, 0.01] },
+    { g: G.sphere, c: '#ff8fb5', p: [0, 1.19, 0.09], s: [0.03, 0.02, 0.01] },
+  ];
+  // 地上一条闪亮的小路，提示"这里有好东西"
+  for (let i = 0; i < 10; i++) glow.push({ g: G.octa, c: '#fff3a0', p: [0, 0.03, -i * 1.3], r: [Math.PI / 2, 0, 0], s: [0.06, 0.06, 0.01] });
+  return makeProp(lit, glow);
+}
+
 // 第一次遇到新障碍时的提示
 export const OBSTACLE_NAMES = {
   candy: { pit: '巧克力泥潭，跳过去！', roll: '滚滚糖球来啦！', sway: '果冻精灵在晃悠~' },
@@ -789,7 +828,62 @@ export function buildPickups() {
     { g: G.sphere, c: '#ffffff', p: [-0.1, 0.02, 0.15], s: [0.025, 0.08, 0.01] },
   ]);
 
-  return { fish, yarn, heart, bubbleStar, bell, catnip, wings, box, can, milk };
+  // 小点心：每个场景一种造型（糖果王国马卡龙 / 蘑菇林星星饼干 / 天空城小甜甜圈）
+  const snack = {
+    candy: [0, 1, 2].map((i) => {
+      const c = ['#ff9fc7', '#8fd6ff', '#b9f5b0'][i];
+      return makeProp([
+        { g: G.sphere, c, p: [0, 0.1, 0], s: [0.26, 0.11, 0.26] },
+        { g: G.sphere, c, p: [0, -0.1, 0], s: [0.26, 0.11, 0.26] },
+        { g: G.cyl, c: '#fff6ea', p: [0, 0, 0], s: [0.23, 0.09, 0.23] },
+      ], [{ g: G.sphere, c: '#ffffff', p: [-0.1, 0.16, 0.12], s: [0.06, 0.03, 0.03] }]);
+    }),
+    forest: [0, 1, 2].map((i) => {
+      const star = new THREE.Shape();
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2 + Math.PI / 2;
+        const r = k % 2 ? 0.13 : 0.3;
+        if (k === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      const g = new THREE.ExtrudeGeometry(star, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
+      g.translate(0, 0, -0.04);
+      const icing = ['#9ffcff', '#ffb6f0', '#fff3a0'][i];
+      return makeProp([{ g, c: '#e9b878' }], [
+        { g: G.sphere, c: icing, p: [0, 0, 0.1], s: [0.12, 0.12, 0.02] },
+        { g: G.sphere, c: '#ffffff', p: [0.12, 0.1, 0.09], s: 0.025 },
+        { g: G.sphere, c: '#ffffff', p: [-0.1, -0.08, 0.09], s: 0.02 },
+      ]);
+    }),
+    cloud: [0, 1, 2].map((i) => {
+      const icing = ['#ff9fc7', '#c7a4ff', '#8fd6ff'][i];
+      const parts = [
+        { g: G.torus, c: '#f1c487', s: [0.24, 0.24, 0.4] },
+        { g: G.torus, c: icing, p: [0, 0, 0.04], s: [0.245, 0.245, 0.3] },
+      ];
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        parts.push({ g: G.box, c: ['#ffffff', '#ffe066', '#7ee38f'][k % 3], p: [Math.cos(a) * 0.24, Math.sin(a) * 0.24, 0.12], r: [0, 0, a], s: [0.06, 0.02, 0.02] });
+      }
+      return makeProp(parts);
+    }),
+  };
+
+  // 金色大蛋糕：直接升一档
+  const cakeParts = [
+    { g: G.cyl, c: '#ffd24a', p: [0, -0.12, 0], s: [0.36, 0.22, 0.36] },
+    { g: G.cyl, c: '#fff3c4', p: [0, 0.0, 0], s: [0.37, 0.04, 0.37] },
+    { g: G.cyl, c: '#ffc23a', p: [0, 0.13, 0], s: [0.26, 0.2, 0.26] },
+    { g: G.cyl, c: '#fff3c4', p: [0, 0.24, 0], s: [0.27, 0.04, 0.27] },
+    { g: G.sphere, c: '#ff3d5e', p: [0, 0.33, 0], s: 0.08 },
+  ];
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    cakeParts.push({ g: G.sphere, c: '#fffaf0', p: [Math.cos(a) * 0.33, 0.02, Math.sin(a) * 0.33], s: 0.05 });
+  }
+  const cake = makeProp([], cakeParts);
+
+  return { fish, yarn, heart, bubbleStar, bell, catnip, wings, box, can, milk, snack, cake };
 }
 
 // 主题切换处的彩虹传送门

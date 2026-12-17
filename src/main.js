@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { curveUniforms, instantiate, vcBright } from './materials.js';
 import { THEMES, THEME_LEN, themeIndexAt, OBSTACLE_NAMES } from './themes.js';
-import { World, LANE_X } from './world.js';
+import { World, LANE_X, BEAT } from './world.js';
 import { Cat } from './cat.js';
 import { Particles, Ambient, pointScale } from './particles.js';
 import { Sound } from './audio.js';
@@ -23,18 +23,36 @@ const CFG = {
   slideTime: 0.7,
   maxHearts: 3,
   invuln: 1.6,
-  shadowTime: 4,
   bubbleTime: 7,
   magnetTime: 9,
-  energyPerFish: 3.5,
   reviveCost: 30,
   bellTime: 10, // 金铃铛：小鱼干翻倍
   catnipTime: 4.5, // 猫薄荷：狂奔并撞飞障碍
   wingsTime: 12, // 天使翅膀：可以二段跳
-  milkNeed: 6, // 喝够几瓶牛奶变身
-  giantTime: 7, // 大猫持续时间
-  giantScale: 2.6,
+  maxFull: 500, // 饱腹值上限
+  burpPer100: 15, // 打嗝：每 100 饱腹值清掉前方多少米
+  burpSpeed: 70, // 冲击波推进速度（米/秒）
 };
+
+/* ---------------- 体型：5 档（数值见 docs/吃货大猫-玩法方案.md 第 3 章） ---------------- */
+const TIERS = [
+  { name: '小猫', scale: 1.0, speed: 1.0, jump: 1.7, laneT: 0.18, hw: 0.3, digest: 0, cam: [0, 0, 0, 9] },
+  // cam: [镜头后退, 镜头升高, FOV 增加, 看向前方多远]。猫在画面里只放大一点点，主要是"世界变小了"
+  { name: '圆猫', scale: 1.35, speed: 1.05, jump: 2.0, laneT: 0.19, hw: 0.45, digest: 6, cam: [1.4, 0.8, 2, 10] },
+  { name: '大猫', scale: 1.9, speed: 1.12, jump: 2.3, laneT: 0.21, hw: 0.9, digest: 12, cam: [4.0, 2.6, 4, 13] },
+  { name: '巨猫', scale: 2.7, speed: 1.2, jump: 2.8, laneT: 0.23, hw: 1.6, digest: 14, cam: [7.5, 5.0, 6, 17] },
+  { name: '怪兽猫', scale: 4.0, speed: 1.3, jump: 3.4, laneT: 0.26, hw: 2.6, digest: 25, cam: [12, 8.5, 9, 22] },
+];
+const tierOf = (F) => Math.min(4, Math.floor(F / 100));
+// 越大越吃不下：同样的美食，体型越大涨得越少（怪兽猫已经撑满了）
+const INTAKE = [1.0, 0.85, 0.5, 0.4, 0.15];
+// 档位之间平滑插值（用于速度、镜头）
+function tierLerp(k, fn) {
+  const a = Math.max(0, Math.min(4, Math.floor(k)));
+  const b = Math.min(4, a + 1);
+  const f = k - a;
+  return fn(TIERS[a]) * (1 - f) + fn(TIERS[b]) * f;
+}
 
 const store = {
   get(k, d) {
@@ -135,6 +153,15 @@ orbitYarn.scale.setScalar(0.55);
 orbitYarn.visible = false;
 scene.add(orbitYarn);
 
+// 打嗝冲击波：沿跑道向前推进的半透明弧面
+const shockwave = new THREE.Mesh(
+  new THREE.TorusGeometry(3.6, 0.35, 8, 40, Math.PI),
+  new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false })
+);
+shockwave.visible = false;
+shockwave.frustumCulled = false;
+scene.add(shockwave);
+
 const sound = new Sound();
 const ui = new UI();
 
@@ -201,8 +228,6 @@ const G = {
   invuln: 0,
   fish: 0,
   bonus: 0,
-  energy: 0,
-  shadowT: 0,
   bubbleT: 0,
   magnetT: 0,
   combo: 0,
@@ -213,16 +238,28 @@ const G = {
   shake: 0,
   countdown: 0,
   tutorial: store.get('dk_tut', '0') !== '1',
-  skillHinted: store.get('dk_tut_skill', '0') === '1',
   seenPowers: {},
   bellT: 0,
   catnipT: 0,
   wingsT: 0,
   airJumps: 0,
   shield: false,
-  milk: 0,
-  giantT: 0,
-  giantK: 0, // 0..1 变身的缩放过渡
+  F: 0, // 饱腹值
+  tier: 0,
+  camK: 0, // 镜头跟随的档位（平滑）
+  speedK: 0, // 速度跟随的档位（平滑）
+  scale: 1, // 体型缩放（带弹簧过冲）
+  scaleV: 0,
+  bite: 0, // 吃一口的回弹
+  foodCombo: 0,
+  foodComboT: 0,
+  hitStop: 0, // 顿帧
+  lastStopAt: -1,
+  slowMo: 0, // 升档慢动作
+  burp: null, // 正在推进的打嗝冲击波
+  inHole: null, // 正在钻的猫洞
+  burpHinted: store.get('dk_tut_burp', '0') === '1',
+  projSpeed: (d) => Math.min(CFG.maxSpeed, G.speed + (CFG.accel * Math.max(0, d - G.runDist)) / Math.max(1, G.speed)),
   run: newRun(),
   best: Number(store.get('dk_best', '0')) || 0,
 };
@@ -234,7 +271,8 @@ if (params.has('debug')) {
   window.__dk = { G, CFG, renderer, shop, cat, daily, board, online, get ach() { return ach; } };
   window.__ents = () => world.entities;
   window.__world = world;
-  window.__giant = () => startGiant();
+  window.__feed = (n) => eat(n, null);
+  window.__burp = () => burp();
 }
 
 function vibrate(p) {
@@ -287,10 +325,11 @@ function resetRun() {
     t: 0, runDist: 0, speed: CFG.startSpeed, slow: 1, timeScale: 1,
     lane: 1, prevLane: 1, x: 0, laneVel: 0, y: 0, vy: 0, grounded: true, coyote: 0, jumpBuffer: 0,
     sliding: false, slideT: 0, slideQueued: false, hearts: CFG.maxHearts, invuln: 0,
-    fish: 0, bonus: 0, energy: 0, shadowT: 0, bubbleT: 0, magnetT: 0, combo: 0, comboT: 0,
+    fish: 0, bonus: 0, bubbleT: 0, magnetT: 0, combo: 0, comboT: 0,
     themeIdx: 0, deadT: 0, reviveUsed: false, shake: 0,
     bellT: 0, catnipT: 0, wingsT: 0, airJumps: 0, shield: false, run: newRun(),
-    milk: 0, giantT: 0, giantK: 0,
+    F: 0, tier: 0, camK: 0, speedK: 0, scale: 1, scaleV: 0, bite: 0, foodCombo: 0, foodComboT: 0,
+    hitStop: 0, lastStopAt: -1, slowMo: 0, burp: null, inHole: null,
   });
   if (DEBUG_START) {
     G.runDist = DEBUG_START;
@@ -307,6 +346,8 @@ function resetRun() {
   cat.shadowForm = 0;
   cat.bubble.visible = false;
   orbitYarn.visible = false;
+  shockwave.visible = false;
+  sound.setLayer(0);
   applyEnv(G.themeIdx, 1);
   sound.setTheme(THEMES[G.themeIdx]);
   ui.hint('');
@@ -320,6 +361,11 @@ function canControl() {
 
 function doSwipe(dir) {
   if (!canControl()) return;
+  if (G.inHole && dir !== 'down') {
+    // 在猫洞里只能往前钻
+    sound.bump();
+    return;
+  }
   if (dir === 'left' || dir === 'right') {
     const nl = THREE.MathUtils.clamp(G.lane + (dir === 'left' ? -1 : 1), 0, 2);
     if (nl === G.lane) {
@@ -344,8 +390,13 @@ function doSwipe(dir) {
   }
 }
 
+function jumpV() {
+  // 跳高随体型按 √ 增长
+  return Math.sqrt(2 * CFG.gravity * TIERS[G.tier].jump);
+}
+
 function jump() {
-  G.vy = CFG.jumpV;
+  G.vy = jumpV();
   G.grounded = false;
   G.coyote = 0;
   G.jumpBuffer = 0;
@@ -360,7 +411,7 @@ function jump() {
 // 天使翅膀：空中再跳一次
 function doubleJump() {
   G.airJumps--;
-  G.vy = CFG.jumpV * 0.95;
+  G.vy = jumpV() * 0.95;
   G.slideQueued = false;
   G.run.doubleJumps++;
   sound.tone(620, 0.2, { type: 'sine', vol: 0.16, slide: 2 });
@@ -376,19 +427,133 @@ function startSlide() {
   sound.slide();
 }
 
-function activateShadow() {
-  if (G.state !== 'run' || G.energy < 100 || G.shadowT > 0) return;
-  G.energy = 0;
-  G.shadowT = CFG.shadowTime;
+/* ---------------- 体型：吃、升档、掉档、打嗝 ---------------- */
+function setTier(t, cause) {
+  const old = G.tier;
+  if (t === old) return;
+  G.tier = t;
+  sound.setLayer(t);
+  if (t > old) {
+    // 升档：短暂慢动作 + 无敌，弹簧过冲，镜头拉远
+    G.slowMo = 0.25;
+    G.invuln = Math.max(G.invuln, 0.35);
+    G.scaleV += 3.5;
+    G.run.maxTier = Math.max(G.run.maxTier, t);
+    if (t === 3) G.run.giants++;
+    if (t === 4) G.run.monsters++;
+    if (t >= 2) G.run.giantSmash = old >= 2 ? G.run.giantSmash : 0;
+    sound.tierUp(t);
+    ui.flash(t >= 3 ? '#ffe27a' : '#ffffff', t >= 3 ? 0.55 : 0.3);
+    ui.pop(t === 4 ? '怪兽猫来啦！！' : `变成${TIERS[t].name}！`, 'gold');
+    vibrate(30);
+    sparks.emit(G.x, 0.8 * G.scale, 0, '#ffe27a', 16 + t * 8, { speed: 3 + t, up: 2.5, size: 0.35, life: 0.8 });
+    if (t >= 2 && !G.burpHinted) {
+      G.burpHinted = true;
+      store.set('dk_tut_burp', '1');
+      ui.hint('tap', '吃饱啦！可以打嗝', '双击屏幕或点右下角：冲走前方障碍，变回小猫');
+      setTimeout(() => ui.hint(''), 3400);
+    }
+  } else if (cause === 'digest') {
+    sound.deflate();
+    puffs.emit(G.x, 0.8 * G.scale, 0.3, '#ffffff', 8, { speed: 2, up: 0.6, size: 0.45, life: 0.5, gravity: 0 });
+  }
+}
+
+function eat(value, e) {
+  // 盛宴段的美食至少按 80% 吸收，让高潮段真的能冲上怪兽猫
+  const intake = e && e.feast && G.tier < 4 ? Math.max(0.8, INTAKE[G.tier]) : INTAKE[G.tier];
+  G.F = Math.min(CFG.maxFull - 0.01, G.F + value * intake);
+  G.bite = 1;
+  cat.bite();
+  G.foodCombo = G.foodComboT > 0 ? G.foodCombo + 1 : 0;
+  G.foodComboT = 0.6;
+  const t = tierOf(G.F);
+  if (t > G.tier) setTier(t, 'eat');
+  if (e) {
+    const p = e.obj.position;
+    const col = e.food === 'cake' ? '#ffd24a' : e.food === 'milk' ? '#bfe8ff' : '#ffb6dc';
+    sparks.emit(p.x, p.y, p.z, col, e.food === 'snack' ? 5 : 16, { speed: 2.5, up: 1.6, size: 0.25, life: 0.5 });
+  }
+}
+
+function collectFood(e) {
+  e.alive = false;
+  G.run.snacks += e.food === 'snack' ? 1 : 0;
+  if (e.food === 'milk') G.run.milk++;
+  sound.bite(G.foodComboT > 0 ? G.foodCombo + 1 : 0, e.food);
+  if (e.food === 'cake') ui.pop('金色大蛋糕！', 'gold');
+  eat(e.value, e);
+}
+
+// 被撞：大体型掉一档，饱腹值一半变成点心洒在前方（类似金环）
+function shrinkHit() {
+  const t = G.tier;
+  const newF = (t - 1) * 100 + 60;
+  const lost = Math.max(0, G.F - newF);
+  G.F = newF;
+  setTier(t - 1, 'hit');
+  G.invuln = Math.max(G.invuln, 0.9);
+  G.run.cleanFrom = G.runDist;
+  G.shake = Math.max(G.shake, 0.3);
+  hitStop(0.08);
+  sound.hit();
+  vibrate(60);
+  ui.flash('#ff4f7b', 0.25);
+  ui.pop('被撞小了！快抢回点心', 'pink');
+  const n = 3 + Math.floor(Math.random() * 3);
+  world.spill(G.runDist, n, Math.max(4, Math.round((lost * 0.5) / n)));
+  puffs.emit(G.x, 1 * G.scale, 0.2, '#ffffff', 14, { speed: 3, up: 1, size: 0.5, life: 0.6, gravity: 0 });
+}
+
+function hitStop(sec) {
+  if (G.t - G.lastStopAt < 0.1) return; // 100ms 内不叠加
+  G.lastStopAt = G.t;
+  G.hitStop = Math.max(G.hitStop, sec);
+}
+
+// 打嗝：清空饱腹值，变回小猫，冲击波冲走前方障碍
+function burp() {
+  if (G.state !== 'run' || G.F < 100 || G.burp) return;
+  const range = CFG.burpPer100 * (G.F / 100);
+  G.burp = { front: G.runDist, end: G.runDist + range, cleared: 0 };
+  G.F = 0;
+  setTier(0, 'burp');
+  G.invuln = Math.max(G.invuln, 0.6);
+  G.shake = Math.max(G.shake, 0.25);
   if (ui.hintKey === 'tap') ui.hint('');
-  sound.shadow();
-  ui.flash('#8f5bff', 0.45);
-  ui.pop('影遁！', 'violet');
-  vibrate(30);
-  sparks.emit(G.x, G.y + 0.6, 0, '#b38bff', 30, { speed: 4, up: 1, size: 0.35, life: 0.8 });
-  if (!G.skillHinted) {
-    G.skillHinted = true;
-    store.set('dk_tut_skill', '1');
+  sound.burp();
+  vibrate(50);
+  ui.flash('#bfe8ff', 0.3);
+  ui.pop('嗝～！', '');
+  shockwave.visible = true;
+  sparks.emit(G.x, 1, -0.5, '#ffffff', 24, { speed: 5, up: 1, size: 0.4, life: 0.6, vz: -8 });
+}
+
+function updateBurp(dt) {
+  const b = G.burp;
+  if (!b) return;
+  b.front = Math.min(b.end, Math.max(b.front, G.runDist) + CFG.burpSpeed * dt);
+  for (const e of world.entities) {
+    if (e.kind !== 'obs' || e.hitDone || !e.alive || e.fly) continue;
+    if (e.d < G.runDist - 1 || e.d > b.front) continue;
+    if (e.type === 'pit') continue;
+    smashObstacle(e, G.runDist - e.d, 1.2, 20, null);
+    b.cleared++;
+  }
+  shockwave.position.set(0, 0.2, G.runDist - b.front);
+  // 冲击波前沿喷出星光，三条跑道都有
+  for (const lx of LANE_X) {
+    if (Math.random() < 0.6) sparks.emit(lx, 0.4 + Math.random() * 1.5, G.runDist - b.front, Math.random() < 0.5 ? '#bfe8ff' : '#ffffff', 1, { speed: 2, up: 2, size: 0.45, life: 0.45 });
+  }
+  const k = (b.front - G.runDist) / Math.max(1, b.end - G.runDist);
+  shockwave.scale.set(1 + k * 0.6, 1 + k * 0.6, 1);
+  shockwave.material.opacity = 0.55 * (1 - k * 0.6);
+  if (b.front >= b.end) {
+    if (b.cleared > 0) ui.pop(`一嗝清掉 ${b.cleared} 个！+${b.cleared * 20}`, 'gold');
+    G.run.burpClear += b.cleared;
+    G.run.burpBest = Math.max(G.run.burpBest, b.cleared);
+    G.burp = null;
+    shockwave.visible = false;
   }
 }
 
@@ -397,7 +562,6 @@ function collectFish(e) {
   const n = G.bellT > 0 ? 2 : 1; // 金铃铛：一条算两条
   G.fish += n;
   G.run.fish += n;
-  G.energy = Math.min(100, G.energy + CFG.energyPerFish);
   G.combo = G.comboT > 0 ? G.combo + 1 : 0;
   G.run.maxCombo = Math.max(G.run.maxCombo, G.combo + 1);
   G.comboT = 0.5;
@@ -406,59 +570,18 @@ function collectFish(e) {
   sparks.emit(p.x, p.y, p.z, '#ffe27a', n * 5, { speed: 2, up: 1.5, size: 0.22, life: 0.45 });
 }
 
-function collectMilk(e) {
-  e.alive = false;
-  const p = e.obj.position;
-  sparks.emit(p.x, p.y, p.z, '#bfe8ff', 12, { speed: 3, up: 2, size: 0.3, life: 0.6 });
-  sound.milk(G.milk);
-  if (G.giantT > 0) {
-    // 变身中再喝到牛奶：延长 1 秒
-    G.giantT = Math.min(CFG.giantTime + 3, G.giantT + 1);
-    ui.pop('+1 秒', '');
-    return;
-  }
-  G.milk++;
-  G.run.milk++;
-  if (G.milk >= CFG.milkNeed) startGiant();
-  else if (G.milk === 1 && !G.seenPowers.milk) {
-    G.seenPowers.milk = true;
-    ui.pop(`喝够 ${CFG.milkNeed} 瓶牛奶就能变身大猫！`, '');
-  }
-}
 
-function startGiant() {
-  G.milk = 0;
-  G.giantT = CFG.giantTime;
-  G.run.giants++;
-  G.run.giantSmash = 0;
-  G.sliding = false;
-  sound.roar();
-  ui.flash('#ffe27a', 0.7);
-  ui.pop('变身大猫！', 'gold');
-  vibrate([40, 30, 80]);
-  G.shake = 0.6;
-  sparks.emit(G.x, 1.2, 0, '#ffe27a', 50, { speed: 6, up: 3, size: 0.45, life: 1 });
-  puffs.emit(G.x, 0.2, 0, '#ffffff', 24, { speed: 5, up: 1, size: 0.6, life: 0.8, gravity: 0 });
-}
-
-function endGiant() {
-  G.giantT = 0;
-  G.invuln = Math.max(G.invuln, 1.5);
-  sound.shrink();
-  ui.pop('变回小猫啦', 'pink');
-  puffs.emit(G.x, 1, 0, '#ffffff', 20, { speed: 3, up: 1, size: 0.5, life: 0.6, gravity: 0 });
-}
-
-// 把障碍撞飞（猫薄荷冲刺和大猫变身共用）
+// 把障碍撞飞（体型、猫薄荷、打嗝共用）
 function smashObstacle(e, z, power, bonus, text) {
   e.hitDone = true;
+  if (G.tier >= 2) hitStop([0, 0, 0.04, 0.06, 0.09][G.tier]);
   G.run.smashTotal++;
   const dir = e.x === G.x ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(e.x - G.x);
   e.fly = { vx: dir * (5 + Math.random() * 4) * power, vy: (9 + Math.random() * 4) * power, spin: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 6) };
   G.bonus += bonus;
   G.shake = Math.max(G.shake, 0.25 * power);
-  sound.smash();
-  ui.pop(text, 'gold');
+  sound.smash(G.tier);
+  if (text) ui.pop(text, 'gold');
   sparks.emit(e.x, 1, z, '#ffffff', 14, { speed: 5 * power, up: 3, size: 0.35, life: 0.6 });
 }
 
@@ -478,7 +601,7 @@ function collectPower(e) {
   const p = e.obj.position;
   sparks.emit(p.x, p.y, p.z, '#ffffff', 20, { speed: 4, up: 2, size: 0.3, life: 0.7 });
   const info = POWER_INFO[e.type];
-  if (e.type === 'bubble' && G.giantT > 0) {
+  if (e.type === 'bubble' && G.tier >= 2) {
     // 大猫装不进泡泡里，换成奖励分
     G.bonus += 50;
     ui.pop('泡泡 +50', '');
@@ -549,13 +672,14 @@ function hurt() {
 function die() {
   G.state = 'dying';
   G.deadT = 0;
-  G.shadowT = 0;
   G.bubbleT = 0;
   G.magnetT = 0;
   G.bellT = 0;
   G.catnipT = 0;
   G.wingsT = 0;
-  G.giantT = 0;
+  G.burp = null;
+  G.inHole = null;
+  shockwave.visible = false;
   sound.stopMusic();
   sound.gameOver();
   vibrate([60, 50, 120]);
@@ -618,6 +742,9 @@ function revive() {
   G.vy = 0;
   G.grounded = true;
   G.sliding = false;
+  G.F = 0;
+  G.inHole = null;
+  setTier(0, 'revive');
   world.clearAhead(G.runDist, 30);
   ui.show('over', false);
   ui.show('hud', true);
@@ -689,7 +816,7 @@ bind('btnRevive', () => {
 });
 bind('btnPause', pauseGame);
 bind('btnResume', resumeGame);
-bind('btnSkill', activateShadow);
+bind('btnSkill', burp);
 bind('btnHelp', () => {
   sound.unlock();
   sound.click();
@@ -891,7 +1018,7 @@ document.getElementById('best').textContent = G.best;
 
 new Input(document.getElementById('app'), {
   swipe: doSwipe,
-  doubleTap: activateShadow,
+  doubleTap: burp,
   pause: () => (G.state === 'paused' ? resumeGame() : pauseGame()),
   music: toggleMusic,
   enter: () => {
@@ -970,7 +1097,8 @@ function updateRun(dt) {
   // 速度
   G.speed = Math.min(CFG.maxSpeed, G.speed + CFG.accel * dt);
   G.slow += (1 - G.slow) * Math.min(1, dt * 1.2);
-  const spd = G.speed * G.slow * (G.catnipT > 0 ? 1.6 : G.giantT > 0 ? 1.35 : G.shadowT > 0 ? 1.25 : 1);
+  G.speedK += (G.tier - G.speedK) * Math.min(1, dt * 3);
+  const spd = G.speed * G.slow * tierLerp(G.speedK, (t) => t.speed) * (G.catnipT > 0 ? 1.6 : 1);
   const dz = spd * dt;
   G.runDist += dz;
 
@@ -981,11 +1109,16 @@ function updateRun(dt) {
   G.jumpBuffer -= dt;
   if (G.magnetT > 0) G.magnetT = Math.max(0, G.magnetT - dt);
   if (G.bellT > 0) G.bellT = Math.max(0, G.bellT - dt);
-  if (G.giantT > 0) {
-    G.giantT -= dt;
-    if (G.giantT <= 0) endGiant();
+  // 消化：越大越快
+  G.foodComboT -= dt;
+  if (G.F > 0) {
+    // 后期每排之间的拍子变少（5 → 3 拍），美食更密，消化也同比加快
+    const dense = 1 + THREE.MathUtils.clamp((G.runDist - 400) / 1100, 0, 1) * 0.67;
+    G.F = Math.max(0, G.F - TIERS[G.tier].digest * dense * dt);
+    const t = tierOf(G.F);
+    if (t < G.tier) setTier(t, 'digest');
   }
-  G.giantK += ((G.giantT > 0 ? 1 : 0) - G.giantK) * Math.min(1, dt * 5);
+  updateBurp(dt);
   if (G.wingsT > 0) {
     G.wingsT = Math.max(0, G.wingsT - dt);
     if (G.wingsT === 0) G.airJumps = 0;
@@ -995,14 +1128,6 @@ function updateRun(dt) {
     if (G.catnipT <= 0) {
       G.catnipT = 0;
       G.invuln = Math.max(G.invuln, 0.8);
-    }
-  }
-  if (G.shadowT > 0) {
-    G.shadowT -= dt;
-    if (G.shadowT <= 0) {
-      G.shadowT = 0;
-      G.invuln = Math.max(G.invuln, 0.8);
-      ui.flash('#ffffff', 0.25);
     }
   }
   if (G.bubbleT > 0) {
@@ -1019,7 +1144,9 @@ function updateRun(dt) {
 
   // 横向移动（平滑插值到目标跑道）
   const tx = LANE_X[G.lane];
-  const nx = G.x + (tx - G.x) * Math.min(1, dt * 13);
+  // 换道：0.18 s 到 90%，体型越大越慢一点（最多慢 0.08 s）
+  const laneK = 2.303 / TIERS[G.tier].laneT;
+  const nx = G.x + (tx - G.x) * Math.min(1, dt * laneK);
   G.laneVel = (nx - G.x) / Math.max(dt, 1e-4);
   G.x = nx;
 
@@ -1074,13 +1201,9 @@ function updateRun(dt) {
   if (G.sliding && Math.random() < dt * 30) {
     sparks.emit(G.x, 0.15, 0.4, '#fff3c4', 1, { speed: 1.5, up: 1, size: 0.18, life: 0.35 });
   }
-  if (G.shadowT > 0 && Math.random() < dt * 40) {
-    puffs.emit(G.x + (Math.random() - 0.5) * 0.5, G.y + 0.3 + Math.random() * 0.8, 0.4, '#2a1450', 1, { speed: 0.4, up: 0.2, size: 0.55, life: 0.55, gravity: 0, vz: 3 });
-    sparks.emit(G.x, G.y + 0.6, 0.3, '#b38bff', 1, { speed: 1.2, up: 0.5, size: 0.22, life: 0.5, vz: 2 });
-  }
-  if (G.giantT > 0 && Math.random() < dt * 30) {
-    const gs = CFG.giantScale;
-    sparks.emit(G.x + (Math.random() - 0.5) * 1.6, G.y + 0.3 + Math.random() * 1.2 * gs, 0.3, '#ffe27a', 1, { speed: 1, up: 1.5, size: 0.35, life: 0.6, vz: 4 });
+  if (G.tier >= 3 && Math.random() < dt * (G.tier === 4 ? 40 : 20)) {
+    const gs = G.scale;
+    sparks.emit(G.x + (Math.random() - 0.5) * gs * 0.7, G.y + 0.3 + Math.random() * 1.0 * gs, 0.3, '#ffe27a', 1, { speed: 1, up: 1.5, size: 0.35, life: 0.6, vz: 4 });
   }
   if (G.catnipT > 0 && Math.random() < dt * 45) {
     // 彩虹拖尾
@@ -1099,88 +1222,149 @@ function updateRun(dt) {
 
 const announced = new Set();
 
+// 各档能撞碎什么：1 圆猫撞碎矮墙和滚球；2 大猫除坑外全部；3 巨猫及以上全部
+function canSmash(type, tier) {
+  if (tier >= 3) return type !== 'pit' || tier >= 4;
+  if (tier === 2) return ['low', 'high', 'block', 'roll', 'sway'].includes(type);
+  if (tier === 1) return type === 'low' || type === 'roll';
+  return false;
+}
+
+// 被门 / 猫洞挡住：弹到旁边的跑道，不扣血
+function pushAside(text) {
+  let nl = G.prevLane !== G.lane ? G.prevLane : G.lane === 1 ? (Math.random() < 0.5 ? 0 : 2) : 1;
+  G.lane = nl;
+  G.run.bumps++;
+  G.shake = Math.max(G.shake, 0.2);
+  sound.bump();
+  ui.pop(text, 'pink');
+}
+
 function collide() {
-  const giant = G.giantT > 0;
-  const gs = 1 + G.giantK * (CFG.giantScale - 1);
-  // 大猫的碰撞范围很宽：站在中间道能扫到三条道
-  const catHW = giant ? 1.5 : 0.3;
+  const T = TIERS[G.tier];
+  const gs = G.scale;
+  const catHW = T.hw;
   const catHD = 0.45 * gs;
   const catTop = G.y + (G.sliding ? 0.5 : 1.15) * gs;
-  const reach = giant ? 1.7 : 0.85;
+  const reach = Math.max(0.85, T.hw + 0.4);
   const lateral = Math.abs(G.x - LANE_X[G.lane]) > 0.06;
-  const magnet = G.magnetT > 0;
+  const magnet = G.magnetT > 0 || G.tier === 4; // 怪兽猫自动吸三条道的美食
+  let stillInHole = false;
 
   for (const e of world.entities) {
-    if (!e.alive) continue;
+    if (!e.alive || e.fly) continue;
     const z = G.runDist - e.d;
-    if (e.kind === 'fish') {
+    if (e.kind === 'fish' || e.kind === 'food') {
       if (e.magnet) continue;
       if (magnet && z < 1 && z > -14 && Math.abs(e.obj.position.x - G.x) < 6.5) {
         e.magnet = true;
         continue;
       }
-      if (Math.abs(z) < 0.9 * gs && Math.abs(e.obj.position.x - G.x) < reach && Math.abs(e.obj.position.y - (G.y + 0.55 * gs)) < 1.0 * gs) collectFish(e);
-      continue;
-    }
-    if (e.kind === 'milk') {
-      if (e.magnet) continue;
-      if (magnet && z < 1 && z > -14 && Math.abs(e.obj.position.x - G.x) < 6.5) {
-        e.magnet = true;
-        continue;
+      const pick = e.kind === 'food' ? 1.0 : 0.9;
+      if (Math.abs(z) < pick * Math.max(1, gs * 0.8) && Math.abs(e.obj.position.x - G.x) < reach && Math.abs(e.obj.position.y - (G.y + 0.55 * gs)) < 1.1 * gs) {
+        if (e.kind === 'food') collectFood(e);
+        else collectFish(e);
       }
-      if (Math.abs(z) < 1.0 * gs && Math.abs(e.obj.position.x - G.x) < Math.max(1.0, reach) && Math.abs(e.obj.position.y - (G.y + 0.55 * gs)) < 1.2 * gs) collectMilk(e);
       continue;
     }
     // 第一次见到新障碍时提醒一下
     if (e.kind === 'obs' && !e.announced && z < -8 && z > -24) {
       e.announced = true;
       const th = THEMES[themeIndexAt(e.d)].id;
-      const name = OBSTACLE_NAMES[th][e.type];
+      const name = e.type === 'gate' ? '尺寸门：够大才撞得开！' : e.type === 'hole' ? '猫洞：小猫才钻得进去！' : OBSTACLE_NAMES[th][e.type];
       if (name && !announced.has(th + e.type)) {
         announced.add(th + e.type);
         ui.pop(name, 'gold');
       }
     }
-    if (Math.abs(z) > 2.5) continue;
+
+    // 猫洞：小猫 / 圆猫从正面钻进去；大猫进不去；巨猫直接踩扁
+    if (e.type === 'hole' && !e.hitDone) {
+      const zIn = G.runDist + catHD > e.d && G.runDist - catHD < e.d + e.len;
+      const dx = Math.abs(G.x - e.x);
+      if (!zIn) continue;
+      if (G.tier >= 3 || G.catnipT > 0 || (G.tier >= 2 && G.inHole === e)) {
+        if (dx < catHW + 0.9) {
+          smashObstacle(e, z, 1.3, 40, '踩扁猫洞 +40');
+          if (G.inHole === e) G.inHole = null;
+        }
+        continue;
+      }
+      const nearEntrance = G.runDist < e.d + 0.6;
+      if (G.inHole === e) {
+        stillInHole = true;
+        continue;
+      }
+      if (dx < 1.1 && nearEntrance) {
+        if (G.tier <= 1) {
+          G.inHole = e;
+          G.lane = e.lane; // 正在换道时也能顺势钻进去
+          stillInHole = true;
+          G.sliding = false;
+          sound.lane();
+        } else {
+          e.hitDone = true;
+          pushAside('太胖啦，钻不进去！');
+        }
+      } else if (dx < 1.2 && !nearEntrance && G.invuln <= 0) {
+        // 从侧面挤进猫洞：弹回去
+        pushAside('从正面钻进去哦');
+      }
+      continue;
+    }
+
+    if (Math.abs(z) > 2.5 * Math.max(1, gs * 0.6)) continue;
     if (e.kind === 'power') {
-      if (Math.abs(z) < 1.0 && Math.abs(e.obj.position.x - G.x) < 1.0 && Math.abs(e.obj.position.y - (G.y + 0.55)) < 1.3) collectPower(e);
+      if (Math.abs(z) < 1.0 * Math.max(1, gs * 0.7) && Math.abs(e.obj.position.x - G.x) < reach + 0.15 && Math.abs(e.obj.position.y - (G.y + 0.55 * gs)) < 1.3 * gs) collectPower(e);
       continue;
     }
     if (e.kind !== 'obs' || e.hitDone) continue;
     const b = e.box;
     const ox = catHW + b.hw - Math.abs(G.x - e.x);
     const oz = catHD + b.hd - Math.abs(z);
-    if (ox <= 0 || oz <= 0) continue;
-    if (!(G.y < b.y1 && catTop > b.y0)) continue;
+    const yOverlap = G.y < b.y1 && catTop > b.y0;
+    // 擦边：贴着障碍过去，奖励一点分
+    if (ox <= 0 && ox > -0.15 && oz > 0 && yOverlap && !e.near && G.tier <= 1 && e.type !== 'gate') {
+      e.near = true;
+      G.bonus += 10;
+      ui.pop('擦边 +10', '');
+    }
+    if (ox <= 0 || oz <= 0 || !yOverlap) continue;
 
-    if (giant) {
-      // 大猫：一脚跨过坑，其余障碍全部撞飞
-      if (e.type === 'pit') {
+    // 尺寸门
+    if (e.type === 'gate') {
+      if (G.tier >= e.req || G.catnipT > 0) {
+        smashObstacle(e, z, 1.5, 80, '撞开大门！+80');
+        G.run.gates++;
+        G.fish += 10;
+        G.run.fish += 10;
+        sparks.emit(e.x, 2, z, '#ffe27a', 30, { speed: 5, up: 3, size: 0.4, life: 0.9 });
+      } else {
         e.hitDone = true;
-        continue;
+        pushAside(`要${TIERS[e.req].name}才撞得开！`);
       }
-      smashObstacle(e, z, 1.6, 30, '轰！+30');
-      G.run.giantSmash++;
-      G.run.giantSmashBest = Math.max(G.run.giantSmashBest, G.run.giantSmash);
-      vibrate(25);
+      continue;
+    }
+    // 大体型 / 猫薄荷：撞飞（坑：大猫以上一步跨过）
+    if (e.type === 'pit' && G.tier >= 2) {
+      e.hitDone = true;
+      continue;
+    }
+    if (canSmash(e.type, G.tier)) {
+      smashObstacle(e, z, 1 + G.tier * 0.15, 10 + G.tier * 5, `轰！+${10 + G.tier * 5}`);
+      if (G.tier >= 2) {
+        G.run.giantSmash++;
+        G.run.giantSmashBest = Math.max(G.run.giantSmashBest, G.run.giantSmash);
+      }
+      vibrate(20);
       continue;
     }
     if (G.catnipT > 0) {
       e.hitDone = true;
       if (e.type === 'pit') continue; // 冲刺速度太快，直接飞过坑
-      // 猫薄荷冲刺：把障碍撞飞
       smashObstacle(e, z, 1, 20, '撞飞 +20');
       G.run.smash++;
       G.run.smashBest = Math.max(G.run.smashBest, G.run.smash);
-      continue;
-    }
-    if (G.shadowT > 0) {
-      // 影遁穿越：额外奖励
-      e.hitDone = true;
-      G.run.shadowPass++;
-      G.bonus += 30;
-      ui.pop('穿影 +30', 'violet');
-      sparks.emit(e.x, 1, z, '#b38bff', 12, { speed: 3, up: 1.5, size: 0.3, life: 0.6 });
       continue;
     }
     if (G.invuln > 0) continue;
@@ -1204,7 +1388,9 @@ function collide() {
       continue;
     }
     e.hitDone = true;
-    hurt();
+    // 体型就是护甲：大体型掉一档，小猫才扣心
+    if (G.tier >= 1) shrinkHit();
+    else hurt();
     if (e.type === 'pit' && G.state === 'run') {
       // 掉进坑里会被弹出来
       G.grounded = false;
@@ -1213,19 +1399,24 @@ function collide() {
     }
     if (G.state !== 'run') return;
   }
+  if (G.inHole && !stillInHole) {
+    G.inHole = null;
+    G.run.holes++;
+    ui.pop('钻出猫洞！', 'gold');
+  }
 }
 
 function updateMagnetFish(dt) {
   // 被毛线球吸住的小鱼干
   for (const e of world.entities) {
-    if ((e.kind !== 'fish' && e.kind !== 'milk') || !e.magnet || !e.alive) continue;
+    if ((e.kind !== 'fish' && e.kind !== 'food') || !e.magnet || !e.alive) continue;
     const p = e.obj.position;
     const k = Math.min(1, dt * 9);
     p.x += (G.x - p.x) * k;
     p.y += (G.y + 0.6 - p.y) * k;
     p.z += (0 - p.z) * k;
     e.obj.rotation.y += dt * 10;
-    if (Math.abs(p.x - G.x) < 0.6 && Math.abs(p.z) < 0.6) (e.kind === 'milk' ? collectMilk : collectFish)(e);
+    if (Math.abs(p.x - G.x) < 0.6 * G.scale && Math.abs(p.z) < 0.6 * G.scale) (e.kind === 'food' ? collectFood : collectFish)(e);
   }
 }
 
@@ -1237,11 +1428,16 @@ function updateCamera(dt) {
     tz = shopOpen ? 3.4 : 4.1;
     camLookTarget.set(0, shopOpen ? -0.05 : 0.3, 0);
   } else {
+    // 镜头随体型拉远拉高（弹簧过渡约 0.6 秒），小猫在画面里的大小基本不变
+    G.camK += (G.tier - G.camK) * (1 - Math.exp(-dt * 4));
+    const cd = tierLerp(G.camK, (t) => t.cam[0]);
+    const ch = tierLerp(G.camK, (t) => t.cam[1]);
+    const look = tierLerp(G.camK, (t) => t.cam[3]);
     const fly = G.bubbleT > 0 ? 1 : 0;
     tx = G.x * 0.5;
-    ty = 3.1 + (camDist - 7) * 0.32 + G.y * 0.45 + fly * 0.5 + G.giantK * 2.4;
-    tz = camDist + G.giantK * 3.2;
-    camLookTarget.set(G.x * 0.7, 0.9 + G.y * 0.55 + G.giantK * 1.1, -9);
+    ty = 3.1 + (camDist - 7) * 0.32 + G.y * 0.45 + fly * 0.5 + ch;
+    tz = camDist + cd;
+    camLookTarget.set(G.x * 0.7, 0.9 + G.y * 0.55 + ch * 0.45, -look);
   }
   const k = 1 - Math.exp(-dt * (G.state === 'menu' ? 3 : 5));
   camPos.set(tx, ty, tz);
@@ -1249,13 +1445,14 @@ function updateCamera(dt) {
   camLook.lerp(camLookTarget, k);
   if (G.shake > 0) {
     G.shake = Math.max(0, G.shake - dt);
-    const s = G.shake * 0.35;
-    camera.position.x += (Math.random() - 0.5) * s;
+    const s = Math.min(0.3, G.shake) * 0.35;
+    // 换道时不做水平震动，避免和操作打架
+    if (Math.abs(G.laneVel) < 2) camera.position.x += (Math.random() - 0.5) * s;
     camera.position.y += (Math.random() - 0.5) * s;
   }
   camera.lookAt(camLook);
   sky.position.copy(camera.position);
-  const fov = baseFov + (G.catnipT > 0 ? 10 : 0);
+  const fov = baseFov + (G.state === 'menu' ? 0 : tierLerp(G.camK, (t) => t.cam[2])) + (G.catnipT > 0 ? 8 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
@@ -1288,7 +1485,14 @@ function frame(now) {
     perfFrames = 0;
   }
 
-  const dt = rdt * (G.state === 'run' ? G.timeScale : 1);
+  // 顿帧：撞飞的一瞬间整个世界停 40–90 毫秒；升档慢动作 0.25 秒（0.7 倍速）
+  let frozen = false;
+  if (G.hitStop > 0) {
+    G.hitStop -= rdt;
+    frozen = true;
+  }
+  if (G.slowMo > 0) G.slowMo -= rdt;
+  const dt = frozen ? 0 : rdt * (G.state === 'run' ? G.timeScale * (G.slowMo > 0 ? 0.7 : 1) : 1);
   G.t += rdt;
   skyUniforms.time.value = G.t;
   curveUniforms.uBend.value = Math.sin(G.t * 0.12) * 0.0009;
@@ -1304,13 +1508,6 @@ function frame(now) {
       syncRunStats();
       ach.check(G.run, achExtra());
       checkDailyLive();
-    }
-    // 技能就绪提示（仅第一次）
-    if (!G.skillHinted && G.energy >= 100 && G.shadowT <= 0 && !G.tutorial) {
-      G.skillHinted = true;
-      store.set('dk_tut_skill', '1');
-      ui.hint('tap', '影遁已就绪！', '双击屏幕或点右下角按钮，穿越障碍');
-      setTimeout(() => ui.hint(''), 3200);
     }
   } else if (G.state === 'countdown') {
     G.countdown -= rdt;
@@ -1344,30 +1541,40 @@ function frame(now) {
 
     // 小猫
     cat.root.position.set(G.x, G.y, 0);
-    const gs = 1 + G.giantK * (CFG.giantScale - 1);
+    // 体型：弹簧过渡（升档时过冲到 1.15 倍再回稳）+ 每吃一口鼓一下
+    if (!frozen) {
+      const target = TIERS[G.tier].scale;
+      G.scaleV += ((target - G.scale) * 140 - G.scaleV * 13) * rdt;
+      G.scale = Math.max(0.6, G.scale + G.scaleV * rdt);
+      G.bite = Math.max(0, G.bite - rdt * 7);
+    }
+    const gs = G.scale * (1 + Math.sin(G.bite * Math.PI) * 0.06);
     cat.root.scale.setScalar(gs);
     cat.shadow.position.set(G.x, 0.03, 0.05);
     const hs = Math.max(0.35, 1 - G.y * 0.18) * gs;
     cat.shadow.scale.set(hs, hs * 1.5, 1);
-    // 大猫的每一步都地动山摇
-    if (G.giantT > 0 && G.state === 'run' && G.grounded) {
-      const step = Math.floor(cat.gait * 2);
-      if (step !== lastStep) {
-        G.shake = Math.max(G.shake, 0.18);
-        sound.stomp();
-        puffs.emit(G.x + (step ? 0.6 : -0.6), 0.1, 0.5, '#ffffff', 5, { speed: 2.5, up: 0.6, size: 0.6, life: 0.5, gravity: 0, vz: 2 });
+    // 巨猫以上：脚步对齐音乐节拍，每一拍"咚"一下
+    let gaitOverride;
+    if (G.tier >= 3 && G.state === 'run') {
+      const beats = sound.beatPos(G.t);
+      gaitOverride = G.tier === 4 ? (beats / 2) % 1 : beats % 1;
+      const beatIdx = Math.floor(beats);
+      if (beatIdx !== lastStep && G.grounded && !frozen) {
+        G.shake = Math.max(G.shake, G.tier === 4 ? 0.1 : 0.05);
+        sound.stomp(G.tier);
+        puffs.emit(G.x + (beatIdx % 2 ? 0.4 : -0.4) * gs, 0.1, 0.5, '#ffffff', 4, { speed: 2.5, up: 0.6, size: 0.6, life: 0.5, gravity: 0, vz: 2 });
       }
-      lastStep = step;
+      lastStep = beatIdx;
     }
     cat.shadow.material.opacity = THEMES[G.themeIdx].id === 'forest' ? 0.35 : 0.22;
-    cat.shadowForm += ((G.shadowT > 0 ? 1 : 0) - cat.shadowForm) * Math.min(1, rdt * 8);
     cat.bubble.visible = G.bubbleT > 0;
     if (cat.bubble.visible) {
       const pulse = 1 + Math.sin(G.t * 5) * 0.03;
       cat.bubble.scale.set(pulse, 1 / pulse, pulse);
       cat.bubble.material.opacity = G.bubbleT < 1.5 && Math.floor(G.t * 8) % 2 ? 0.1 : 0.28;
     }
-    cat.update(rdt, {
+    cat.update(frozen ? 0 : rdt, {
+      gait: gaitOverride,
       mode: G.state === 'run' || G.state === 'countdown' ? 'run' : 'idle',
       speed: G.speed,
       y: G.y,
@@ -1385,7 +1592,7 @@ function frame(now) {
       wingsFade: G.wingsT < 2 && Math.floor(G.t * 8) % 2 ? 0.6 : 1,
       shield: G.shield,
       catnip: G.catnipT > 0,
-      giant: G.giantK,
+      giant: G.tier >= 4 ? 1 : G.tier >= 3 ? 0.5 : 0,
     });
 
     orbitYarn.visible = G.magnetT > 0;
@@ -1406,17 +1613,15 @@ function frame(now) {
   if (G.state === 'run' || G.state === 'countdown' || G.state === 'dying') {
     ui.stats(score(), Math.floor(G.runDist), G.fish);
     ui.hearts(Math.max(0, G.hearts), G.maxHearts);
-    ui.energy(G.energy, G.shadowT > 0);
+    ui.burpBtn(G.F, G.burp !== null, CFG.burpPer100);
+    ui.belly(G.F, G.tier, TIERS[G.tier].name, G.tier > 0 && G.F - G.tier * 100 < 15);
     ui.power('bubble', G.bubbleT / CFG.bubbleTime);
     ui.power('yarn', G.magnetT / CFG.magnetTime);
-    ui.power('shadow', G.shadowT / CFG.shadowTime);
     ui.power('bell', G.bellT / CFG.bellTime);
     ui.power('catnip', G.catnipT / CFG.catnipTime);
     ui.power('wings', G.wingsT / CFG.wingsTime);
     ui.power('box', G.shield ? 1 : 0);
-    ui.power('giant', G.giantT / CFG.giantTime);
-    ui.milk(G.milk, CFG.milkNeed, G.giantT > 0);
-    ui.vignette(G.giantT > 0 ? 'giant' : G.shadowT > 0 ? 'on' : G.hearts === 1 ? 'hurt' : '');
+    ui.vignette(G.tier >= 3 ? 'giant' : G.hearts === 1 && G.tier === 0 ? 'hurt' : '');
   }
 
   renderer.render(scene, camera);
