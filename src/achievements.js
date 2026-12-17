@@ -14,13 +14,15 @@ export const ACHIEVEMENTS = [
   { id: 'combo', name: '一口气吃光', desc: '连续吃到 20 条小鱼干', glyph: '连', c: '#ffd24a', test: (r) => r.maxCombo >= 20 },
   { id: 'jumper', name: '弹跳毛球', desc: '单局跳跃 50 次', glyph: '跳', c: '#6cc6ff', test: (r) => r.jumps >= 50 },
   { id: 'slider', name: '滑铲高手', desc: '单局下滑 30 次', glyph: '滑', c: '#4fb8ff', test: (r) => r.slides >= 30 },
-  { id: 'double', name: '会飞的猫', desc: '戴着天使翅膀完成一次二段跳', glyph: '翼', c: '#8fd6ff', test: (r) => r.doubleJumps >= 1 },
+  { id: 'double', name: '弹弹猫', desc: '变成弹弹猫，在空中连跳 3 次', glyph: '弹', c: '#4fc98a', test: (r) => r.doubleJumps >= 3 },
   { id: 'shadow10', name: '一嗝千里', desc: '一次打嗝冲走 10 个障碍', glyph: '嗝', c: '#7ab8e8', test: (r) => r.burpBest >= 10 },
-  { id: 'smash5', name: '猫薄荷狂热', desc: '一次猫薄荷冲刺撞飞 5 个障碍', glyph: '撞', c: '#5cc95a', test: (r) => r.smashBest >= 5 },
+  { id: 'smash5', name: '火力全开', desc: '一次喷火烧掉 5 个障碍', glyph: '火', c: '#ff5a2a', test: (r) => r.smashBest >= 5 },
+  { id: 'snowball', name: '雪球滚滚', desc: '一个雪球粘住 6 个障碍', glyph: '雪', c: '#6cc6ff', test: (r) => r.snowBest >= 6 },
+  { id: 'guardian', name: '甜点克星', desc: '撞碎一个甜点守卫', glyph: '糕', c: '#ff8fc7', test: (r) => r.guardians >= 1 },
   { id: 'box', name: '纸箱真香', desc: '让纸箱替你挡下一次碰撞', glyph: '箱', c: '#c99a62', test: (r) => r.boxBlocks >= 1 },
   { id: 'clean500', name: '毫发无伤', desc: '连续 500 米没有受伤', glyph: '安', c: '#7ee8b0', test: (r) => r.cleanBest >= 500 },
   { id: 'close3', name: '好险好险', desc: '单局 3 次侧面擦过障碍', glyph: '险', c: '#ff9f80', test: (r) => r.bumps >= 3 },
-  { id: 'collector', name: '道具达人', desc: '收集过全部 8 种道具', glyph: '宝', c: '#ff6b8b', test: (r, l) => l.powers.length >= 8 },
+  { id: 'collector', name: '美食家', desc: '吃过全部 5 种形态美食', glyph: '食', c: '#ff6b8b', test: (r, l) => ['marsh', 'ice', 'chili', 'jelly', 'can'].every((f) => l.powers.includes(f)) },
   { id: 'revive', name: '九命猫', desc: '用小鱼干续命一次', glyph: '命', c: '#ff4f7b', test: (r) => r.revived },
   { id: 'round', name: '圆滚滚', desc: '吃美食第一次长大一档', glyph: '圆', c: '#ffb6dc', test: (r) => r.maxTier >= 1 },
   { id: 'giant', name: '巨猫出动', desc: '第一次长成巨猫', glyph: '巨', c: '#ffb020', test: (r) => r.giants >= 1 },
@@ -48,7 +50,7 @@ function save(key, v) {
 export function newRun() {
   return {
     over: false, dist: 0, fish: 0, score: 0, jumps: 0, slides: 0, doubleJumps: 0,
-    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, snacks: 0, maxTier: 0, monsters: 0, burpClear: 0, burpBest: 0, holes: 0, gates: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
+    shadowPass: 0, smash: 0, smashBest: 0, giants: 0, giantSmash: 0, giantSmashBest: 0, milk: 0, smashTotal: 0, forms: 0, snowBest: 0, quakeHits: 0, guardians: 0, decor: 0, snacks: 0, maxTier: 0, monsters: 0, burpClear: 0, burpBest: 0, holes: 0, gates: 0, powers: 0, portals: 0, boxBlocks: 0, bumps: 0, revived: false,
     combo: 0, maxCombo: 0, cleanFrom: 0, cleanBest: 0, themes: new Set([0]),
   };
 }

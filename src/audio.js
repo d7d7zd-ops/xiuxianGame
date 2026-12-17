@@ -218,6 +218,24 @@ export class Sound {
     this.tone(tier >= 4 ? 60 : 90, 0.22, { type: 'sine', vol: tier >= 4 ? 0.38 : 0.26, slide: 0.5 });
     this.noise(0.12, tier >= 4 ? 0.22 : 0.14, 220);
   }
+  // 吃到形态美食：每种形态一个小动机
+  form(type) {
+    const motifs = {
+      marsh: [0, 7, 12, 16],
+      ice: [12, 7, 4, 12],
+      chili: [0, 3, 7, 10],
+      jelly: [0, 12, 0, 12],
+      can: [7, 4, 0, -5],
+    };
+    (motifs[type] || [0, 4, 7]).forEach((n, i) => this.tone(this.midi(74 + n), 0.2, { type: type === 'chili' ? 'square' : 'triangle', vol: type === 'chili' ? 0.06 : 0.13, delay: i * 0.06 }));
+    if (type === 'chili') this.noise(0.4, 0.2, 500);
+    if (type === 'ice') this.tone(1800, 0.3, { type: 'sine', vol: 0.05, slide: 0.6, delay: 0.1 });
+  }
+  // 果冻落地：啵嘤
+  boing() {
+    this.tone(180, 0.35, { type: 'sine', vol: 0.25, slide: 2.8 });
+    this.tone(90, 0.2, { type: 'sine', vol: 0.2, slide: 0.5 });
+  }
   click() { this.tone(880, 0.06, { type: 'sine', vol: 0.1 }); }
 
   /* ---------- 音乐盒背景音乐 ---------- */

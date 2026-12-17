@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { curve, gradientMap, instantiate, vcBright, vcGlow } from './materials.js';
 import {
   THEMES, THEME_LEN, themeIndexAt, makeTextures, buildDecorLibrary, pickDecor,
-  buildObstacleLibrary, buildPickups, buildPortal, OBSTACLE_BOX, buildGate, buildHole, HOLE_LEN,
+  buildObstacleLibrary, buildPickups, buildPortal, OBSTACLE_BOX, buildGate, buildHole, HOLE_LEN, buildGuardian,
 } from './themes.js';
 
 export const LANE_X = [-2.2, 0, 2.2];
@@ -19,9 +19,11 @@ const HALF_BEAT = BEAT / 2;
 export const FOOD_VALUE = { snack: 8, milk: 35, cake: 100 };
 const FOOD_HALO = { snack: '#ffb6dc', milk: '#4fb8ff', cake: '#ffd24a' };
 export const POWER_COLORS = {
-  bubble: '#6cc6ff', yarn: '#ff7fb6', heart: '#ff4f7b', bell: '#ffd24a',
-  catnip: '#7ee06a', wings: '#ffffff', box: '#e0a865', can: '#5bb6ff',
+  heart: '#ff4f7b', bell: '#ffd24a', box: '#e0a865',
+  marsh: '#ffb6dc', ice: '#8fd6ff', chili: '#ff5a3c', jelly: '#7ee8b0', can: '#5bb6ff',
 };
+// 5 种形态美食
+export const FORMS = ['marsh', 'ice', 'chili', 'jelly', 'can'];
 export const VIEW_AHEAD = 135;
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -44,6 +46,7 @@ export class World {
     this.haloGeo = new THREE.RingGeometry(0.45, 0.62, 32);
     this.gateTpl = buildGate();
     this.holeTpl = { candy: buildHole('candy'), forest: buildHole('forest'), cloud: buildHole('cloud') };
+    this.guardTpl = { candy: buildGuardian('candy'), forest: buildGuardian('forest'), cloud: buildGuardian('cloud') };
     this.doorGeo = new THREE.PlaneGeometry(1.84, 2.5);
     this.doorTex = { 2: this.makeDoorTex(2), 3: this.makeDoorTex(3) };
     this.fishOutlineMat = curve(new THREE.MeshBasicMaterial({ color: '#fff6d2', side: THREE.BackSide }));
@@ -237,13 +240,16 @@ export class World {
       const inner = instantiate(tpl, vcBright);
       inner.scale.setScalar({ snack: 1.25, milk: 1.8, cake: 1.6 }[type]);
       g.add(inner);
-      const halo = new THREE.Mesh(this.haloGeo, curve(new THREE.MeshBasicMaterial({ color: FOOD_HALO[type], transparent: true, opacity: type === 'snack' ? 0.45 : 0.75, blending: THREE.AdditiveBlending, depthWrite: false })));
-      halo.rotation.x = -Math.PI / 2;
-      halo.scale.setScalar(type === 'cake' ? 1.4 : type === 'milk' ? 1.05 : 0.7);
-      halo.frustumCulled = false;
-      g.add(halo);
       g.userData.inner = inner;
-      g.userData.halo = halo;
+      // 点心很多，不加光环（省绘制调用）；牛奶和蛋糕有光环
+      if (type !== 'snack') {
+        const halo = new THREE.Mesh(this.haloGeo, curve(new THREE.MeshBasicMaterial({ color: FOOD_HALO[type], transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false })));
+        halo.rotation.x = -Math.PI / 2;
+        halo.scale.setScalar(type === 'cake' ? 1.4 : 1.05);
+        halo.frustumCulled = false;
+        g.add(halo);
+        g.userData.halo = halo;
+      }
       return g;
     });
     obj.position.set(LANE_X[lane], y, 0);
@@ -274,6 +280,17 @@ export class World {
     obj.position.set(LANE_X[lane], 0, 0);
     obj.rotation.set(0, 0, 0);
     const e = { kind: 'obs', type: 'gate', req, lane, d, x: LANE_X[lane], y: 0, obj, box: OBSTACLE_BOX.gate, alive: true };
+    this.entities.push(e);
+    return e;
+  }
+
+  // 甜点守卫：彩虹门前 10 米，横跨三条跑道
+  addGuardian(d, themeId) {
+    const obj = this.obtain(`guard:${themeId}`, () => instantiate(this.guardTpl[themeId]));
+    obj.position.set(0, 0, 0);
+    obj.rotation.set(0, 0, 0);
+    obj.scale.setScalar(1);
+    const e = { kind: 'obs', type: 'guard', lane: 1, d, x: 0, y: 0, obj, box: OBSTACLE_BOX.guard, alive: true };
     this.entities.push(e);
     return e;
   }
@@ -309,7 +326,7 @@ export class World {
       }
       const g = new THREE.Group();
       const inner = instantiate(this.pick[type], vcBright);
-      inner.scale.setScalar(1.3);
+      inner.scale.setScalar(FORMS.includes(type) ? 1.6 : 1.3);
       g.add(inner);
       g.userData.inner = inner;
       return g;
@@ -376,6 +393,21 @@ export class World {
         continue;
       }
       dc.obj.position.z = runDist - dc.d;
+      if (dc.fly) {
+        const f = dc.fly;
+        f.vy -= 22 * dt;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        dc.obj.position.x = f.x;
+        dc.obj.position.y = f.y;
+        dc.obj.rotation.x += f.spin * dt;
+        dc.obj.rotation.z += f.spin * 0.5 * dt;
+        if (f.y < -8) {
+          this.release(dc.obj);
+          this.decor.splice(i, 1);
+        }
+        continue;
+      }
       if (dc.floaty) dc.obj.position.y = dc.baseY + Math.sin(t * 1.2 + dc.seed) * 0.3;
     }
 
@@ -383,6 +415,7 @@ export class World {
     while (this.portalNext * THEME_LEN < runDist + VIEW_AHEAD) {
       const b = this.portalNext * THEME_LEN;
       this.addPortal(b, themeIndexAt(b));
+      this.addGuardian(b - 10, THEMES[themeIndexAt(b - 10)].id);
       this.portalNext++;
     }
 
@@ -400,8 +433,25 @@ export class World {
       if (e.magnet) continue; // 被毛线球吸引的小鱼干由游戏逻辑控制位置
       const z = runDist - e.d;
       e.obj.position.z = z;
+      // 105 米以外藏在雾里，不画（省绘制调用）
+      e.obj.visible = z > -105;
+      if (e.absorb) {
+        // 被雪球粘进去：飞向雪球并缩小
+        const a = e.absorb;
+        a.t += dt;
+        const k = Math.min(1, a.t / 0.25);
+        e.obj.position.x += (game.x - e.obj.position.x) * k;
+        e.obj.position.y += (game.snowR - e.obj.position.y) * k;
+        e.obj.position.z += (0 - e.obj.position.z) * k;
+        e.obj.scale.setScalar(Math.max(0.01, 1 - k));
+        if (k >= 1) {
+          e.obj.scale.setScalar(1);
+          e.alive = false;
+        }
+        continue;
+      }
       if (e.fly) {
-        // 被猫薄荷冲刺撞飞的障碍
+        // 被撞飞的障碍
         const f = e.fly;
         f.vy -= 22 * dt;
         e.obj.position.x += f.vx * dt;
@@ -415,7 +465,8 @@ export class World {
         this.animateObstacle(e, z, dt, t, runDist);
         // 障碍物越过小猫后沉入地面，避免挡住镜头
         const zs = z - (e.len || 0);
-        if (zs > 1.2) e.obj.position.y -= (zs - 1.2) * (zs - 1.2) * 0.5;
+        // 大家伙（甜点守卫）沉得更快，免得挡住镜头
+        if (zs > 1.2) e.obj.position.y -= (zs - 1.2) * (zs - 1.2) * (e.type === 'guard' ? 3 : 0.5);
       } else if (e.kind === 'fish') {
         // 小鱼干：侧身对着镜头摇摆游动，而不是整圈旋转
         e.obj.rotation.y = Math.sin(t * 2.2 + e.d * 0.7) * 0.55;
@@ -432,8 +483,10 @@ export class World {
           y += Math.sin((e.spillT / 0.6) * Math.PI) * 1.6;
         }
         e.obj.position.y = y;
-        e.obj.userData.halo.position.y = -e.obj.position.y + 0.04;
-        e.obj.userData.halo.scale.setScalar(1.05 + Math.sin(t * 5 + e.d) * 0.15);
+        if (e.obj.userData.halo) {
+          e.obj.userData.halo.position.y = -y + 0.04;
+          e.obj.userData.halo.scale.setScalar(1.05 + Math.sin(t * 5 + e.d) * 0.15);
+        }
       } else if (e.kind === 'power') {
         const inner = e.obj.userData.inner || e.obj;
         inner.rotation.y = t * 2;
@@ -543,8 +596,9 @@ export class World {
     if (Math.random() < 0.1 && d > 120) {
       // 道具行（纸箱只在小猫时出现）
       const lane = rndi(3);
-      let type = pick(['bubble', 'bubble', 'yarn', 'yarn', 'bell', 'bell', 'catnip', 'wings', 'wings', 'box', 'box', 'can']);
-      if (type === 'box' && game.tier > 0) type = 'bell';
+      // 形态美食为主，偶尔是金铃铛 / 纸箱（纸箱只在小猫时出现）
+      let type = pick([...FORMS, ...FORMS, 'bell', 'box']);
+      if (type === 'box' && game.tier > 0) type = pick(FORMS);
       if (game.hearts < game.maxHearts && Math.random() < 0.4) type = 'heart';
       this.addPower(type, lane, d);
       this.trail((lane + 1 + rndi(2)) % 3, d - 6, 5);
@@ -707,7 +761,9 @@ export class World {
     let lane = 1;
     let i = 0;
     for (let d = d0; d < d1; d += 2.4) {
-      this.addFish(lane, d, y);
+      // 天上的航线：小鱼干和点心交替
+      if (i % 2) this.addFood('snack', lane, d, y);
+      else this.addFish(lane, d, y);
       if (++i % 5 === 0) lane = Math.max(0, Math.min(2, lane + (Math.random() < 0.5 ? -1 : 1)));
     }
   }

@@ -1,6 +1,6 @@
 // 梦游小黑猫 —— 主循环与玩法逻辑
 import * as THREE from 'three';
-import { curveUniforms, instantiate, vcBright } from './materials.js';
+import { curveUniforms, instantiate, vcBright, curve, gradientMap } from './materials.js';
 import { THEMES, THEME_LEN, themeIndexAt, OBSTACLE_NAMES } from './themes.js';
 import { World, LANE_X, BEAT } from './world.js';
 import { Cat } from './cat.js';
@@ -23,12 +23,12 @@ const CFG = {
   slideTime: 0.7,
   maxHearts: 3,
   invuln: 1.6,
-  bubbleTime: 7,
-  magnetTime: 9,
+  formTime: 6, // 形态持续时间
+  formFull: 25, // 形态美食的饱腹值
+  bubbleTime: 6,
+  magnetTime: 6,
   reviveCost: 30,
   bellTime: 10, // 金铃铛：小鱼干翻倍
-  catnipTime: 4.5, // 猫薄荷：狂奔并撞飞障碍
-  wingsTime: 12, // 天使翅膀：可以二段跳
   maxFull: 500, // 饱腹值上限
   burpPer100: 15, // 打嗝：每 100 饱腹值清掉前方多少米
   burpSpeed: 70, // 冲击波推进速度（米/秒）
@@ -148,8 +148,8 @@ const ambient = new Ambient(90);
 scene.add(sparks.points, puffs.points, ambient.points);
 
 // 毛线球磁铁生效时绕着小猫转的小毛线球
-const orbitYarn = instantiate(world.pick.yarn);
-orbitYarn.scale.setScalar(0.55);
+const orbitYarn = instantiate(world.pick.can, vcBright);
+orbitYarn.scale.setScalar(0.7);
 orbitYarn.visible = false;
 scene.add(orbitYarn);
 
@@ -161,6 +161,57 @@ const shockwave = new THREE.Mesh(
 shockwave.visible = false;
 shockwave.frustumCulled = false;
 scene.add(shockwave);
+
+// 雪球：外壳旋转，猫耳朵和尾巴露在上面不转
+const snowball = new THREE.Group();
+const snowSpin = new THREE.Group();
+snowball.add(snowSpin);
+{
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), curve(new THREE.MeshToonMaterial({ color: '#f2f9ff', gradientMap })));
+  shell.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.06, 2), curve(new THREE.MeshBasicMaterial({ color: '#8fd0ff', side: THREE.BackSide }))));
+  snowSpin.add(shell);
+  const earMat = curve(new THREE.MeshToonMaterial({ color: '#1d1a24', gradientMap }));
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 8), earMat);
+    ear.position.set(sx * 0.3, 0.98, 0.05);
+    ear.rotation.z = -sx * 0.35;
+    snowball.add(ear);
+  }
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.45, 4, 8), earMat);
+  tail.position.set(0.15, 0.7, 0.85);
+  tail.rotation.x = -0.6;
+  snowball.add(tail);
+}
+snowball.visible = false;
+snowball.traverse((m) => (m.frustumCulled = false));
+scene.add(snowball);
+
+// 喷火猫的火焰：从嘴里喷出的锥形火舌
+const flame = new THREE.Group();
+{
+  const outer = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ff5a1f', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+  const inner = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.85, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  // 锥尖朝向小猫的嘴，开口朝前
+  outer.rotation.x = Math.PI / 2;
+  outer.position.z = -0.5;
+  inner.rotation.x = Math.PI / 2;
+  inner.position.z = -0.42;
+  flame.add(outer, inner);
+}
+flame.visible = false;
+flame.traverse((m) => (m.frustumCulled = false));
+scene.add(flame);
+
+// 果冻落地的震波圈
+const quakeRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.8, 1.0, 40),
+  curve(new THREE.MeshBasicMaterial({ color: '#b9f5d6', transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide }))
+);
+quakeRing.rotation.x = -Math.PI / 2;
+quakeRing.visible = false;
+quakeRing.userData.t = 0;
+quakeRing.frustumCulled = false;
+scene.add(quakeRing);
 
 const sound = new Sound();
 const ui = new UI();
@@ -240,8 +291,14 @@ const G = {
   tutorial: store.get('dk_tut', '0') !== '1',
   seenPowers: {},
   bellT: 0,
-  catnipT: 0,
-  wingsT: 0,
+  chiliT: 0,
+  jellyT: 0,
+  iceT: 0,
+  form: null, // 当前形态：marsh 气球猫 / ice 雪球猫 / chili 喷火猫 / jelly 弹弹猫 / can 吸吸猫
+  snowR: 0, // 雪球半径
+  snowCount: 0,
+  wobble: 0, // 果冻落地的弹动
+  burnPop: 0,
   airJumps: 0,
   shield: false,
   F: 0, // 饱腹值
@@ -327,7 +384,8 @@ function resetRun() {
     sliding: false, slideT: 0, slideQueued: false, hearts: CFG.maxHearts, invuln: 0,
     fish: 0, bonus: 0, bubbleT: 0, magnetT: 0, combo: 0, comboT: 0,
     themeIdx: 0, deadT: 0, reviveUsed: false, shake: 0,
-    bellT: 0, catnipT: 0, wingsT: 0, airJumps: 0, shield: false, run: newRun(),
+    bellT: 0, chiliT: 0, jellyT: 0, iceT: 0, form: null, snowR: 0, snowCount: 0, wobble: 0, burnPop: 0,
+    airJumps: 0, shield: false, run: newRun(),
     F: 0, tier: 0, camK: 0, speedK: 0, scale: 1, scaleV: 0, bite: 0, foodCombo: 0, foodComboT: 0,
     hitStop: 0, lastStopAt: -1, slowMo: 0, burp: null, inHole: null,
   });
@@ -347,6 +405,8 @@ function resetRun() {
   cat.bubble.visible = false;
   orbitYarn.visible = false;
   shockwave.visible = false;
+  snowball.visible = false;
+  clearSnowLumps();
   sound.setLayer(0);
   applyEnv(G.themeIdx, 1);
   sound.setTheme(THEMES[G.themeIdx]);
@@ -361,6 +421,7 @@ function canControl() {
 
 function doSwipe(dir) {
   if (!canControl()) return;
+  if (G.iceT > 0 && (dir === 'up' || dir === 'down')) return; // 雪球只能左右滚
   if (G.inHole && dir !== 'down') {
     // 在猫洞里只能往前钻
     sound.bump();
@@ -379,7 +440,7 @@ function doSwipe(dir) {
   } else if (dir === 'up') {
     if (G.bubbleT > 0) return;
     if (G.grounded || G.coyote > 0) jump();
-    else if (G.wingsT > 0 && G.airJumps > 0) doubleJump();
+    else if (G.jellyT > 0) doubleJump(); // 弹弹猫：空中可以一直跳
     else G.jumpBuffer = 0.18;
   } else if (dir === 'down') {
     if (G.bubbleT > 0) return;
@@ -396,7 +457,7 @@ function jumpV() {
 }
 
 function jump() {
-  G.vy = jumpV();
+  G.vy = jumpV() * (G.jellyT > 0 ? 1.12 : 1);
   G.grounded = false;
   G.coyote = 0;
   G.jumpBuffer = 0;
@@ -411,7 +472,8 @@ function jump() {
 // 天使翅膀：空中再跳一次
 function doubleJump() {
   G.airJumps--;
-  G.vy = jumpV() * 0.95;
+  G.vy = jumpV() * (G.jellyT > 0 ? 1.05 : 0.95);
+  G.wobble = 0.6;
   G.slideQueued = false;
   G.run.doubleJumps++;
   sound.tone(620, 0.2, { type: 'sine', vol: 0.16, slide: 2 });
@@ -536,7 +598,7 @@ function updateBurp(dt) {
   for (const e of world.entities) {
     if (e.kind !== 'obs' || e.hitDone || !e.alive || e.fly) continue;
     if (e.d < G.runDist - 1 || e.d > b.front) continue;
-    if (e.type === 'pit') continue;
+    if (e.type === 'pit' || e.type === 'guard') continue;
     smashObstacle(e, G.runDist - e.d, 1.2, 20, null);
     b.cleared++;
   }
@@ -586,28 +648,24 @@ function smashObstacle(e, z, power, bonus, text) {
 }
 
 const POWER_INFO = {
-  bubble: { pop: '梦境泡泡！', tip: '飘在空中，沿着天上的小鱼干飞吧', cls: '' },
-  yarn: { pop: '魔法毛线球！', tip: '附近的小鱼干会自己飞过来', cls: 'pink' },
   heart: { pop: '+1 爱心', tip: '', cls: 'pink' },
   bell: { pop: '金铃铛！', tip: '10 秒内小鱼干一条算两条', cls: 'gold' },
-  catnip: { pop: '猫薄荷！', tip: '狂奔冲刺，把障碍统统撞飞', cls: '' },
-  wings: { pop: '天使翅膀！', tip: '在空中再上滑一次可以二段跳', cls: '' },
   box: { pop: '纸箱护盾！', tip: '能替你挡下一次碰撞', cls: 'gold' },
-  can: { pop: '鱼罐头！下鱼雨啦', tip: '', cls: 'gold' },
+  marsh: { pop: '棉花糖·气球猫！', tip: '鼓成气球飘起来，吃天上的美食', cls: 'pink' },
+  ice: { pop: '冰淇淋·雪球猫！', tip: '滚成雪球，撞到的东西都粘进来', cls: '' },
+  chili: { pop: '辣椒·喷火猫！', tip: '火焰烧掉正前方的障碍，越大喷得越远', cls: 'gold' },
+  jelly: { pop: '果冻·弹弹猫！', tip: '空中可以一直上滑连跳，落地震飞周围的障碍', cls: '' },
+  can: { pop: '鱼罐头·吸吸猫！', tip: '三条道的美食和小鱼干都被吸过来', cls: '' },
 };
+const FORM_COLORS = { marsh: '#ffb6dc', ice: '#bfe8ff', chili: '#ff5a2a', jelly: '#7ee8b0', can: '#5bb6ff' };
+const FORM_TIMERS = { marsh: 'bubbleT', ice: 'iceT', chili: 'chiliT', jelly: 'jellyT', can: 'magnetT' };
 
 function collectPower(e) {
   e.alive = false;
   const p = e.obj.position;
   sparks.emit(p.x, p.y, p.z, '#ffffff', 20, { speed: 4, up: 2, size: 0.3, life: 0.7 });
   const info = POWER_INFO[e.type];
-  if (e.type === 'bubble' && G.tier >= 2) {
-    // 大猫装不进泡泡里，换成奖励分
-    G.bonus += 50;
-    ui.pop('泡泡 +50', '');
-    sound.power();
-    return;
-  }
+  if (!info) return; // 旧版本的道具类型
   ui.pop(info.pop, info.cls);
   ach.addPower(e.type);
   G.run.powers++;
@@ -621,27 +679,147 @@ function collectPower(e) {
     G.seenPowers[e.type] = true;
     setTimeout(() => ui.pop(info.tip, info.cls), 500);
   }
-  if (e.type === 'bubble') {
-    const wasActive = G.bubbleT > 0;
-    G.bubbleT = CFG.bubbleTime;
+  if (e.type === 'bell') G.bellT = CFG.bellTime;
+  else if (e.type === 'box') G.shield = true;
+  else startForm(e.type);
+}
+
+/* ---------------- 形态：同一时间只有一种，新的覆盖旧的 ---------------- */
+function startForm(type) {
+  if (G.form && G.form !== type) endForm(G.form);
+  G.form = type;
+  G.run.forms++;
+  eat(CFG.formFull, null);
+  sound.form(type);
+  ui.flash(FORM_COLORS[type], 0.3);
+  if (type === 'marsh') {
+    const was = G.bubbleT > 0;
+    G.bubbleT = CFG.formTime;
     G.sliding = false;
-    if (!wasActive) world.skyTrail(G.runDist + 10, G.runDist + 10 + G.speed * (CFG.bubbleTime - 1.2), 3.9);
-  } else if (e.type === 'yarn') {
-    G.magnetT = CFG.magnetTime;
-  } else if (e.type === 'bell') {
-    G.bellT = CFG.bellTime;
-  } else if (e.type === 'catnip') {
-    G.catnipT = CFG.catnipTime;
+    // 天上的美食航线（点心和小鱼干交替）
+    if (!was) world.skyTrail(G.runDist + 10, G.runDist + 10 + G.speed * (CFG.formTime - 1.2), balloonY() + 0.55 * TIERS[G.tier].scale);
+  } else if (type === 'ice') {
+    if (G.iceT <= 0) {
+      G.snowCount = 0;
+      G.snowR = snowBase();
+      clearSnowLumps();
+    }
+    G.iceT = CFG.formTime;
+    G.sliding = false;
+  } else if (type === 'chili') {
+    G.chiliT = CFG.formTime;
     G.run.smash = 0;
-    ui.flash('#7ee06a', 0.35);
-  } else if (e.type === 'wings') {
-    G.wingsT = CFG.wingsTime;
-    if (!G.grounded) G.airJumps = 1;
-  } else if (e.type === 'box') {
-    G.shield = true;
-  } else if (e.type === 'can') {
-    world.fishRain(G.runDist + 10, 10);
+  } else if (type === 'jelly') {
+    G.jellyT = CFG.formTime;
+  } else if (type === 'can') {
+    G.magnetT = CFG.formTime;
   }
+}
+
+// 提前结束某个形态（被新的形态覆盖时）：让下一帧的计时器走正常的结束流程
+function endForm(type) {
+  const key = FORM_TIMERS[type];
+  if (G[key] > 0) G[key] = 0.0001;
+}
+
+// 气球猫飘多高：体型越大飘得越高，免得脚碰到地上的障碍
+function balloonY() {
+  return 2.6 + 0.9 * TIERS[G.tier].scale;
+}
+function snowBase() {
+  return 0.85 * Math.pow(TIERS[G.tier].scale, 0.85);
+}
+
+// 雪球粘住的东西：在雪球表面加一个彩色疙瘩
+const snowLumpGeo = new THREE.IcosahedronGeometry(1, 0);
+const snowLumpMats = {};
+function addSnowLump(color) {
+  if (!snowLumpMats[color]) snowLumpMats[color] = curve(new THREE.MeshToonMaterial({ color, gradientMap }));
+  const m = new THREE.Mesh(snowLumpGeo, snowLumpMats[color]);
+  m.position.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+  m.scale.setScalar(0.16 + Math.random() * 0.1);
+  m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+  m.frustumCulled = false;
+  snowSpin.add(m);
+}
+function clearSnowLumps() {
+  for (let i = snowSpin.children.length - 1; i >= 1; i--) snowSpin.remove(snowSpin.children[i]);
+}
+
+// 每帧的形态效果
+function updateForms(dt) {
+  const T = TIERS[G.tier];
+  // 喷火：烧掉正前方的障碍，射程随体型变长
+  if (G.chiliT > 0) {
+    const range = 6 + 3 * G.tier;
+    const band = 0.9 + T.hw * 0.5;
+    const mouthY = G.y + 0.95 * G.scale;
+    for (let i = 0; i < 3; i++) {
+      const c = ['#ffe066', '#ff9d2e', '#ff4f2a'][i];
+      sparks.emit(G.x, mouthY, -0.45 * G.scale, c, 1, { speed: 0.7, up: 0.4, size: 0.35 + G.tier * 0.12, life: 0.32, gravity: 2, vz: -(range / 0.3) });
+    }
+    for (const e of world.entities) {
+      if (e.kind !== 'obs' || e.hitDone || !e.alive || e.fly || e.absorb) continue;
+      if (['pit', 'gate', 'hole', 'guard'].includes(e.type)) continue;
+      const ahead = e.d - G.runDist;
+      if (ahead < 0.3 || ahead > range || Math.abs(e.x - G.x) > band) continue;
+      smashObstacle(e, -ahead, 1.1, 15, null);
+      sparks.emit(e.x, 1, -ahead, '#ff7b2a', 14, { speed: 3, up: 3, size: 0.4, life: 0.6 });
+      puffs.emit(e.x, 1, -ahead, '#4a3f5c', 6, { speed: 1.5, up: 2, size: 0.6, life: 0.8, gravity: 0 });
+      G.run.smash++;
+      G.run.smashBest = Math.max(G.run.smashBest, G.run.smash);
+      G.burnPop++;
+    }
+    if (G.burnPop > 0 && Math.random() < dt * 4) {
+      ui.pop(`烧掉 ${G.burnPop} 个 +${G.burnPop * 15}`, 'gold');
+      G.burnPop = 0;
+    }
+  }
+  // 雪球：越滚越大（粘得越多越大）
+  if (G.iceT > 0) {
+    const target = Math.min(snowBase() * 2.4, snowBase() * (1 + 0.07 * G.snowCount) + (CFG.formTime - G.iceT) * 0.06);
+    G.snowR += (target - G.snowR) * Math.min(1, dt * 3);
+  }
+  // 吸吸猫：前方被吸过来的旋涡
+  if (G.magnetT > 0 && Math.random() < dt * 30) {
+    const x = (Math.random() - 0.5) * 7;
+    sparks.emit(x, 0.5 + Math.random() * 2, -6 - Math.random() * 10, '#9fdcff', 1, { speed: 0.2, up: 0, size: 0.28, life: 0.5, gravity: 0, vz: 24 });
+  }
+}
+
+// 雪球结束：炸开，小猫钻出来
+function burstSnow() {
+  const r = G.snowR;
+  sparks.emit(G.x, r, 0, '#ffffff', 40, { speed: 6, up: 3, size: 0.45, life: 0.8 });
+  puffs.emit(G.x, r, 0, '#eaf6ff', 20, { speed: 4, up: 2, size: 0.8, life: 0.8, gravity: -3 });
+  G.run.snowBest = Math.max(G.run.snowBest, G.snowCount);
+  if (G.snowCount > 0) ui.pop(`雪球粘住了 ${G.snowCount} 个！`, '');
+  G.invuln = Math.max(G.invuln, 1.0);
+  snowball.visible = false;
+  clearSnowLumps();
+  sound.deflate();
+}
+
+// 果冻落地：震波掀飞周围的障碍
+function jellyQuake() {
+  const reach = 5 + 2 * G.tier;
+  let n = 0;
+  for (const e of world.entities) {
+    if (e.kind !== 'obs' || e.hitDone || !e.alive || e.fly || e.absorb) continue;
+    if (['pit', 'gate', 'hole', 'guard'].includes(e.type)) continue;
+    const ahead = e.d - G.runDist;
+    if (ahead < -1.5 || ahead > reach || Math.abs(e.x - G.x) > 3.5) continue;
+    smashObstacle(e, -ahead, 1.3, 15, null);
+    n++;
+  }
+  G.run.quakeHits += n;
+  if (n) ui.pop(`震飞 ${n} 个 +${n * 15}`, '');
+  quakeRing.visible = true;
+  quakeRing.userData.t = 0;
+  quakeRing.position.set(G.x, 0.06, 0);
+  G.shake = Math.max(G.shake, 0.2);
+  sound.boing();
+  puffs.emit(G.x, 0.1, 0, '#b9f5d6', 14, { speed: 4, up: 0.5, size: 0.5, life: 0.5, gravity: 0 });
 }
 
 function hurt() {
@@ -675,8 +853,8 @@ function die() {
   G.bubbleT = 0;
   G.magnetT = 0;
   G.bellT = 0;
-  G.catnipT = 0;
-  G.wingsT = 0;
+  G.chiliT = 0;
+  G.jellyT = 0;
   G.burp = null;
   G.inHole = null;
   shockwave.visible = false;
@@ -1098,7 +1276,7 @@ function updateRun(dt) {
   G.speed = Math.min(CFG.maxSpeed, G.speed + CFG.accel * dt);
   G.slow += (1 - G.slow) * Math.min(1, dt * 1.2);
   G.speedK += (G.tier - G.speedK) * Math.min(1, dt * 3);
-  const spd = G.speed * G.slow * tierLerp(G.speedK, (t) => t.speed) * (G.catnipT > 0 ? 1.6 : 1);
+  const spd = G.speed * G.slow * tierLerp(G.speedK, (t) => t.speed) * (G.chiliT > 0 ? 1.3 : G.iceT > 0 ? 1.15 : 1);
   const dz = spd * dt;
   G.runDist += dz;
 
@@ -1119,17 +1297,26 @@ function updateRun(dt) {
     if (t < G.tier) setTier(t, 'digest');
   }
   updateBurp(dt);
-  if (G.wingsT > 0) {
-    G.wingsT = Math.max(0, G.wingsT - dt);
-    if (G.wingsT === 0) G.airJumps = 0;
+  if (G.jellyT > 0) {
+    G.jellyT = Math.max(0, G.jellyT - dt);
+    if (G.jellyT === 0) G.airJumps = 0;
   }
-  if (G.catnipT > 0) {
-    G.catnipT -= dt;
-    if (G.catnipT <= 0) {
-      G.catnipT = 0;
-      G.invuln = Math.max(G.invuln, 0.8);
+  if (G.chiliT > 0) {
+    G.chiliT -= dt;
+    if (G.chiliT <= 0) {
+      G.chiliT = 0;
+      G.invuln = Math.max(G.invuln, 0.5);
     }
   }
+  if (G.iceT > 0) {
+    G.iceT -= dt;
+    if (G.iceT <= 0) {
+      G.iceT = 0;
+      burstSnow();
+    }
+  }
+  updateForms(dt);
+  if (G.form && G[FORM_TIMERS[G.form]] <= 0) G.form = null;
   if (G.bubbleT > 0) {
     G.bubbleT -= dt;
     if (G.bubbleT <= 0) {
@@ -1152,7 +1339,7 @@ function updateRun(dt) {
 
   // 纵向：泡泡漂浮 / 重力跳跃
   if (G.bubbleT > 0) {
-    const ty = 3.3 + Math.sin(G.t * 2.2) * 0.18;
+    const ty = balloonY() + Math.sin(G.t * 2.2) * 0.18;
     G.y += (ty - G.y) * Math.min(1, dt * 3);
     G.vy = 0;
     G.grounded = false;
@@ -1161,9 +1348,14 @@ function updateRun(dt) {
       G.vy -= CFG.gravity * dt;
       G.y += G.vy * dt;
       if (G.y <= 0) {
+        const fall = G.vy;
         G.y = 0;
         G.vy = 0;
         G.grounded = true;
+        if (G.jellyT > 0 && fall < -6) {
+          G.wobble = 1;
+          jellyQuake();
+        }
         puffs.emit(G.x, 0.05, 0.1, '#ffffff', 5, { speed: 1.6, up: 0.3, size: 0.3, life: 0.35, gravity: 0 });
         if (G.slideQueued) startSlide();
         else if (G.jumpBuffer > 0) jump();
@@ -1193,6 +1385,7 @@ function updateRun(dt) {
   }
 
   collide();
+  knockDecor();
 
   // 粒子：奔跑扬尘 / 影遁拖尾
   if (G.grounded && !G.sliding && Math.random() < dt * 14) {
@@ -1205,10 +1398,9 @@ function updateRun(dt) {
     const gs = G.scale;
     sparks.emit(G.x + (Math.random() - 0.5) * gs * 0.7, G.y + 0.3 + Math.random() * 1.0 * gs, 0.3, '#ffe27a', 1, { speed: 1, up: 1.5, size: 0.35, life: 0.6, vz: 4 });
   }
-  if (G.catnipT > 0 && Math.random() < dt * 45) {
-    // 彩虹拖尾
-    _c.setHSL(Math.random(), 0.9, 0.65);
-    sparks.emit(G.x + (Math.random() - 0.5) * 0.6, G.y + 0.2 + Math.random() * 0.9, 0.5, _c.getStyle(), 1, { speed: 0.6, up: 0.3, size: 0.3, life: 0.5, gravity: 0, vz: 6 });
+  if (G.chiliT > 0 && Math.random() < dt * 12) {
+    // 辣得冒烟
+    puffs.emit(G.x + (Math.random() - 0.5) * 0.4 * G.scale, G.y + 1.3 * G.scale, 0.2, '#ffffff', 1, { speed: 0.5, up: 1.5, size: 0.35 * G.scale, life: 0.6, gravity: 0, vz: 3 });
   }
   if (!G.grounded && G.bubbleT <= 0 && Math.random() < dt * 25) {
     // 毛球翻滚时的星星轨迹
@@ -1218,6 +1410,36 @@ function updateRun(dt) {
     sparks.emit(G.x, G.y + 0.2, 0.2, '#bfe8ff', 1, { speed: 0.5, up: -0.5, size: 0.25, life: 0.8, gravity: 0, vz: 2 });
   }
   return dz;
+}
+
+// 巨猫以上：撞倒路边的棒棒糖树、蘑菇、城堡塔楼
+let lastDecorSfx = 0;
+let decorPop = 0;
+function knockDecor() {
+  if (G.tier < 3 || G.bubbleT > 0) return;
+  const reachX = 1.4 * G.scale + 1.5;
+  const reachZ = 1.2 * G.scale;
+  for (const dc of world.decor) {
+    if (dc.fly) continue;
+    const z = G.runDist - dc.d;
+    if (Math.abs(z) > reachZ) continue;
+    const x = dc.obj.position.x;
+    if (Math.abs(x - G.x) > reachX) continue;
+    const dir = Math.sign(x - G.x) || 1;
+    dc.fly = { x, y: dc.obj.position.y, vx: dir * (6 + Math.random() * 5), vy: 9 + Math.random() * 5, spin: (Math.random() - 0.5) * 14 };
+    G.bonus += 5;
+    G.run.decor++;
+    decorPop++;
+    sparks.emit(x, 1.5, z, '#ffffff', 8, { speed: 4, up: 2, size: 0.35, life: 0.5 });
+    if (G.t - lastDecorSfx > 0.08) {
+      sound.smash(2);
+      lastDecorSfx = G.t;
+    }
+  }
+  if (decorPop >= 3 || (decorPop > 0 && Math.random() < 0.02)) {
+    ui.pop(`撞倒 ${decorPop} 个布景 +${decorPop * 5}`, '');
+    decorPop = 0;
+  }
 }
 
 const announced = new Set();
@@ -1243,10 +1465,11 @@ function pushAside(text) {
 function collide() {
   const T = TIERS[G.tier];
   const gs = G.scale;
-  const catHW = T.hw;
-  const catHD = 0.45 * gs;
-  const catTop = G.y + (G.sliding ? 0.5 : 1.15) * gs;
-  const reach = Math.max(0.85, T.hw + 0.4);
+  const snow = G.iceT > 0;
+  const catHW = snow ? G.snowR * 0.9 : T.hw;
+  const catHD = snow ? G.snowR * 0.8 : 0.45 * gs;
+  const catTop = snow ? G.snowR * 2 : G.y + (G.sliding ? 0.5 : 1.15) * gs;
+  const reach = snow ? G.snowR + 0.3 : Math.max(0.85, T.hw + 0.4);
   const lateral = Math.abs(G.x - LANE_X[G.lane]) > 0.06;
   const magnet = G.magnetT > 0 || G.tier === 4; // 怪兽猫自动吸三条道的美食
   let stillInHole = false;
@@ -1256,12 +1479,14 @@ function collide() {
     const z = G.runDist - e.d;
     if (e.kind === 'fish' || e.kind === 'food') {
       if (e.magnet) continue;
-      if (magnet && z < 1 && z > -14 && Math.abs(e.obj.position.x - G.x) < 6.5) {
+      if (magnet && z < 1 && z > (G.magnetT > 0 ? -22 : -14) && Math.abs(e.obj.position.x - G.x) < 6.5) {
         e.magnet = true;
         continue;
       }
       const pick = e.kind === 'food' ? 1.0 : 0.9;
-      if (Math.abs(z) < pick * Math.max(1, gs * 0.8) && Math.abs(e.obj.position.x - G.x) < reach && Math.abs(e.obj.position.y - (G.y + 0.55 * gs)) < 1.1 * gs) {
+      const cy = snow ? G.snowR : G.y + 0.55 * gs;
+      const ry = snow ? G.snowR + 0.4 : 1.1 * gs;
+      if (Math.abs(z) < (snow ? G.snowR : pick * Math.max(1, gs * 0.8)) && Math.abs(e.obj.position.x - G.x) < reach && Math.abs(e.obj.position.y - cy) < ry) {
         if (e.kind === 'food') collectFood(e);
         else collectFish(e);
       }
@@ -1271,7 +1496,7 @@ function collide() {
     if (e.kind === 'obs' && !e.announced && z < -8 && z > -24) {
       e.announced = true;
       const th = THEMES[themeIndexAt(e.d)].id;
-      const name = e.type === 'gate' ? '尺寸门：够大才撞得开！' : e.type === 'hole' ? '猫洞：小猫才钻得进去！' : OBSTACLE_NAMES[th][e.type];
+      const name = e.type === 'gate' ? '尺寸门：够大才撞得开！' : e.type === 'hole' ? '猫洞：小猫才钻得进去！' : e.type === 'guard' ? '甜点守卫：巨猫才撞得碎！' : OBSTACLE_NAMES[th][e.type];
       if (name && !announced.has(th + e.type)) {
         announced.add(th + e.type);
         ui.pop(name, 'gold');
@@ -1283,7 +1508,7 @@ function collide() {
       const zIn = G.runDist + catHD > e.d && G.runDist - catHD < e.d + e.len;
       const dx = Math.abs(G.x - e.x);
       if (!zIn) continue;
-      if (G.tier >= 3 || G.catnipT > 0 || (G.tier >= 2 && G.inHole === e)) {
+      if (G.tier >= 3 || snow || (G.tier >= 2 && G.inHole === e)) {
         if (dx < catHW + 0.9) {
           smashObstacle(e, z, 1.3, 40, '踩扁猫洞 +40');
           if (G.inHole === e) G.inHole = null;
@@ -1313,6 +1538,36 @@ function collide() {
       continue;
     }
 
+    // 甜点守卫：巨猫以上撞碎拿大奖；大猫被挤小一档；小猫从脚下钻过去
+    if (e.type === 'guard' && !e.hitDone) {
+      if (Math.abs(z) > catHD + e.box.hd) continue;
+      e.hitDone = true;
+      if (G.tier >= 3 || snow) {
+        smashObstacle(e, z, 1, 200, '撞碎甜点守卫！+200');
+        e.fly.vx *= 0.3;
+        e.fly.vy = 15;
+        e.fly.spin *= 0.4;
+        G.fish += 20;
+        G.run.fish += 20;
+        G.run.guardians++;
+        hitStop(0.12);
+        vibrate([30, 30, 60]);
+        G.shake = Math.max(G.shake, 0.3);
+        sparks.emit(0, 3, z, '#ffe27a', 60, { speed: 8, up: 4, size: 0.5, life: 1.1 });
+      } else if (G.tier === 2) {
+        G.F = 199;
+        setTier(1, 'squeeze');
+        sound.deflate();
+        ui.pop('太胖了！挤过去变成圆猫', 'pink');
+        puffs.emit(G.x, 1.2 * G.scale, 0, '#ffffff', 14, { speed: 3, up: 1, size: 0.5, life: 0.6, gravity: 0 });
+      } else {
+        G.fish += 5;
+        G.run.fish += 5;
+        sound.lane();
+        ui.pop('从守卫脚下钻过去 +5 小鱼干', '');
+      }
+      continue;
+    }
     if (Math.abs(z) > 2.5 * Math.max(1, gs * 0.6)) continue;
     if (e.kind === 'power') {
       if (Math.abs(z) < 1.0 * Math.max(1, gs * 0.7) && Math.abs(e.obj.position.x - G.x) < reach + 0.15 && Math.abs(e.obj.position.y - (G.y + 0.55 * gs)) < 1.3 * gs) collectPower(e);
@@ -1333,7 +1588,7 @@ function collide() {
 
     // 尺寸门
     if (e.type === 'gate') {
-      if (G.tier >= e.req || G.catnipT > 0) {
+      if (G.tier >= e.req || snow) {
         smashObstacle(e, z, 1.5, 80, '撞开大门！+80');
         G.run.gates++;
         G.fish += 10;
@@ -1359,12 +1614,17 @@ function collide() {
       vibrate(20);
       continue;
     }
-    if (G.catnipT > 0) {
+    if (snow) {
+      // 雪球：滚过坑；其余障碍被粘进雪球
       e.hitDone = true;
-      if (e.type === 'pit') continue; // 冲刺速度太快，直接飞过坑
-      smashObstacle(e, z, 1, 20, '撞飞 +20');
-      G.run.smash++;
-      G.run.smashBest = Math.max(G.run.smashBest, G.run.smash);
+      if (e.type === 'pit') continue;
+      e.absorb = { t: 0 };
+      G.snowCount++;
+      G.run.smashTotal++;
+      G.bonus += 15;
+      addSnowLump(['#ff8fc7', '#8fd6ff', '#ffd66b', '#b48cff', '#7ee8b0', '#8a5236'][G.snowCount % 6]);
+      sound.smash(1);
+      hitStop(0.03);
       continue;
     }
     if (G.invuln > 0) continue;
@@ -1410,10 +1670,11 @@ function updateMagnetFish(dt) {
   // 被毛线球吸住的小鱼干
   for (const e of world.entities) {
     if ((e.kind !== 'fish' && e.kind !== 'food') || !e.magnet || !e.alive) continue;
+    const ty = G.iceT > 0 ? G.snowR : G.y + 0.6 * G.scale;
     const p = e.obj.position;
     const k = Math.min(1, dt * 9);
     p.x += (G.x - p.x) * k;
-    p.y += (G.y + 0.6 - p.y) * k;
+    p.y += (ty - p.y) * k;
     p.z += (0 - p.z) * k;
     e.obj.rotation.y += dt * 10;
     if (Math.abs(p.x - G.x) < 0.6 * G.scale && Math.abs(p.z) < 0.6 * G.scale) (e.kind === 'food' ? collectFood : collectFish)(e);
@@ -1452,7 +1713,7 @@ function updateCamera(dt) {
   }
   camera.lookAt(camLook);
   sky.position.copy(camera.position);
-  const fov = baseFov + (G.state === 'menu' ? 0 : tierLerp(G.camK, (t) => t.cam[2])) + (G.catnipT > 0 ? 8 : 0);
+  const fov = baseFov + (G.state === 'menu' ? 0 : tierLerp(G.camK, (t) => t.cam[2])) + (G.chiliT > 0 ? 5 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
@@ -1550,6 +1811,12 @@ function frame(now) {
     }
     const gs = G.scale * (1 + Math.sin(G.bite * Math.PI) * 0.06);
     cat.root.scale.setScalar(gs);
+    // 弹弹猫：像果冻一样抖
+    if (!frozen) G.wobble = Math.max(0, G.wobble - rdt * 2.5);
+    if (G.jellyT > 0 || G.wobble > 0) {
+      const w = Math.sin(G.t * 26) * (0.04 + G.wobble * 0.18);
+      cat.root.scale.set(gs * (1 + w), gs * (1 - w), gs * (1 + w));
+    }
     cat.shadow.position.set(G.x, 0.03, 0.05);
     const hs = Math.max(0.35, 1 - G.y * 0.18) * gs;
     cat.shadow.scale.set(hs, hs * 1.5, 1);
@@ -1567,7 +1834,7 @@ function frame(now) {
       lastStep = beatIdx;
     }
     cat.shadow.material.opacity = THEMES[G.themeIdx].id === 'forest' ? 0.35 : 0.22;
-    cat.bubble.visible = G.bubbleT > 0;
+    cat.bubble.visible = false; // 气球猫：自己鼓成球，不再套泡泡
     if (cat.bubble.visible) {
       const pulse = 1 + Math.sin(G.t * 5) * 0.03;
       cat.bubble.scale.set(pulse, 1 / pulse, pulse);
@@ -1587,18 +1854,47 @@ function frame(now) {
       dead: G.state === 'dying' || G.state === 'over',
       deadT: G.deadT,
       invuln: G.invuln,
-      bubble: G.bubbleT > 0,
-      wings: G.wingsT > 0,
-      wingsFade: G.wingsT < 2 && Math.floor(G.t * 8) % 2 ? 0.6 : 1,
+      bubble: false,
+      balloon: G.bubbleT > 0,
+      wings: false,
       shield: G.shield,
-      catnip: G.catnipT > 0,
+      catnip: false,
+      formColor: G.form ? FORM_COLORS[G.form] : null,
+      formFlicker: G.form === 'chili',
       giant: G.tier >= 4 ? 1 : G.tier >= 3 ? 0.5 : 0,
     });
 
+    // 雪球：小猫藏在里面，只露出耳朵和尾巴
+    snowball.visible = G.iceT > 0 && G.state !== 'menu';
+    if (snowball.visible) {
+      cat.root.visible = false;
+      cat.shadow.scale.set(G.snowR * 1.3, G.snowR * 1.6, 1);
+      snowball.position.set(G.x, G.snowR, 0);
+      snowball.scale.setScalar(G.snowR);
+      if (!frozen) snowSpin.rotation.x -= ((G.speed * 1.15) / Math.max(0.5, G.snowR)) * rdt;
+      snowball.rotation.y = THREE.MathUtils.clamp(-G.laneVel * 0.03, -0.3, 0.3);
+    }
+    // 喷火
+    flame.visible = G.chiliT > 0 && G.state === 'run';
+    if (flame.visible) {
+      const range = 6 + 3 * G.tier;
+      const fl = 0.85 + Math.sin(G.t * 40) * 0.1 + Math.random() * 0.08;
+      flame.position.set(G.x, G.y + 0.9 * G.scale, -0.35 * G.scale);
+      flame.scale.set(G.scale * fl, G.scale * fl, range * (0.9 + Math.random() * 0.15));
+    }
+    // 果冻震波圈
+    if (quakeRing.visible) {
+      quakeRing.userData.t += rdt;
+      const k = quakeRing.userData.t / 0.45;
+      quakeRing.scale.setScalar(1 + k * (6 + G.tier * 2));
+      quakeRing.material.opacity = 0.7 * (1 - Math.min(1, k));
+      if (k >= 1) quakeRing.visible = false;
+    }
     orbitYarn.visible = G.magnetT > 0;
     if (orbitYarn.visible) {
       const a = G.t * 4;
-      orbitYarn.position.set(G.x + Math.cos(a) * 0.9, G.y + 0.9 + Math.sin(a * 2) * 0.15, Math.sin(a) * 0.9);
+      const r = 0.9 * G.scale;
+      orbitYarn.position.set(G.x + Math.cos(a) * r, G.y + 0.9 * G.scale + Math.sin(a * 2) * 0.15, Math.sin(a) * r);
       orbitYarn.rotation.set(a, a * 0.7, 0);
     }
 
@@ -1615,11 +1911,8 @@ function frame(now) {
     ui.hearts(Math.max(0, G.hearts), G.maxHearts);
     ui.burpBtn(G.F, G.burp !== null, CFG.burpPer100);
     ui.belly(G.F, G.tier, TIERS[G.tier].name, G.tier > 0 && G.F - G.tier * 100 < 15);
-    ui.power('bubble', G.bubbleT / CFG.bubbleTime);
-    ui.power('yarn', G.magnetT / CFG.magnetTime);
+    for (const f of Object.keys(FORM_TIMERS)) ui.power(f, G.form === f ? G[FORM_TIMERS[f]] / CFG.formTime : 0);
     ui.power('bell', G.bellT / CFG.bellTime);
-    ui.power('catnip', G.catnipT / CFG.catnipTime);
-    ui.power('wings', G.wingsT / CFG.wingsTime);
     ui.power('box', G.shield ? 1 : 0);
     ui.vignette(G.tier >= 3 ? 'giant' : G.hearts === 1 && G.tier === 0 ? 'hurt' : '');
   }

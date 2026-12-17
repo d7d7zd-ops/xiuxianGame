@@ -11,13 +11,14 @@ export const QUEST_POOL = [
   { id: 'slide', key: 'slides', text: (n) => `下滑 ${n} 次`, tiers: [20, 45, 80], reward: [15, 25, 40] },
   { id: 'smash', key: 'smashTotal', text: (n) => `撞飞 ${n} 个障碍`, tiers: [5, 12, 20], reward: [20, 35, 50] },
   { id: 'burp', key: 'burpClear', text: (n) => `打嗝冲走 ${n} 个障碍`, tiers: [4, 10, 18], reward: [20, 30, 45] },
-  { id: 'power', key: 'powers', text: (n) => `拾取 ${n} 个道具`, tiers: [3, 6, 10], reward: [15, 30, 45] },
+  { id: 'power', key: 'forms', text: (n) => `吃 ${n} 个形态美食`, tiers: [2, 4, 6], reward: [15, 30, 45] },
+  { id: 'decor', key: 'decor', text: (n) => `撞倒 ${n} 个路边布景`, tiers: [5, 15, 30], reward: [20, 35, 50] },
   { id: 'portal', key: 'portals', text: (n) => `穿过 ${n} 道彩虹门`, tiers: [1, 3, 5], reward: [20, 35, 55] },
   { id: 'runs', key: 'runs', text: (n) => `完成 ${n} 局奔跑`, tiers: [2, 4, 6], reward: [15, 25, 40] },
 ];
 
 export const CHEST_REWARD = 60;
-const KEYS = ['dist', 'best', 'fish', 'milk', 'giants', 'jumps', 'slides', 'smashTotal', 'burpClear', 'snacks', 'holes', 'powers', 'portals', 'runs'];
+const KEYS = ['dist', 'best', 'fish', 'milk', 'giants', 'jumps', 'slides', 'smashTotal', 'burpClear', 'snacks', 'holes', 'powers', 'forms', 'decor', 'portals', 'runs'];
 
 export function todayStr(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

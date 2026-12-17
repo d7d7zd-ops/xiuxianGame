@@ -5,11 +5,12 @@ const HEART_SVG =
   '<svg viewBox="0 0 26 24"><path d="M13 22S2 15 2 8a5.5 5.5 0 0 1 11-1.5A5.5 5.5 0 0 1 24 8c0 7-11 14-11 14z" fill="#ff4f7b" stroke="#fff" stroke-width="2"/></svg>';
 
 const POWERS = {
-  bubble: { name: '梦境泡泡', c: '#6cc6ff' },
-  yarn: { name: '毛线磁铁', c: '#ff7fb6' },
+  marsh: { name: '气球猫', c: '#ff9fc7' },
+  ice: { name: '雪球猫', c: '#6cc6ff' },
+  chili: { name: '喷火猫', c: '#ff5a2a' },
+  jelly: { name: '弹弹猫', c: '#4fc98a' },
+  can: { name: '吸吸猫', c: '#3f9be0' },
   bell: { name: '双倍小鱼干', c: '#ffc93c' },
-  catnip: { name: '猫薄荷冲刺', c: '#5cc95a' },
-  wings: { name: '天使翅膀', c: '#8fd6ff' },
   box: { name: '纸箱护盾', c: '#c99a62' },
 };
 

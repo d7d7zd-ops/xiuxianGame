@@ -677,7 +677,8 @@ export class Cat {
     const k = (r) => Math.min(1, dt * r);
     const running = s.mode === 'run';
     const air = s.y > 0.05 && !s.bubble;
-    const balled = air && !s.dead && running;
+    // 跳跃时蜷成毛球；气球猫则一直鼓成球（不翻滚）
+    const balled = ((air && running) || s.balloon) && !s.dead;
 
     // 步频随速度加快
     if (running) {
@@ -808,8 +809,10 @@ export class Cat {
     this.ball.visible = bk > 0.03;
     if (this.ball.visible) {
       const stretch = clamp(s.vy * 0.012, -0.12, 0.12);
-      this.ball.scale.set(bk * (1 - stretch * 0.5), bk * (1 + stretch), bk * (1 - stretch * 0.5));
-      if (balled) this.ballSpin.rotation.x -= dt * 14;
+      const puff = s.balloon ? 1.35 + Math.sin(t * 3) * 0.04 : 1;
+      this.ball.scale.set(bk * puff * (1 - stretch * 0.5), bk * puff * (1 + stretch), bk * puff * (1 - stretch * 0.5));
+      if (balled && !s.balloon) this.ballSpin.rotation.x -= dt * 14;
+      else if (s.balloon) this.ballSpin.rotation.x = damp(this.ballSpin.rotation.x, -0.3 + Math.sin(t * 1.5) * 0.15, k(4));
       this.ball.rotation.y = clamp(-s.laneVel * 0.05, -0.4, 0.4);
     } else {
       this.ballSpin.rotation.x = 0;
@@ -849,6 +852,12 @@ export class Cat {
     else fur.color.copy(this.furBase);
     this.outlineMat.color.copy(this.outlineBase).lerp(_c.set('#8f5bff'), sf);
     this.catnipForm = damp(this.catnipForm, s.catnip ? 1 : 0, k(8));
+    // 形态描边：气球粉、雪球蓝、喷火橙红（闪烁）、果冻绿、吸吸猫蓝
+    if (s.formColor) {
+      const flick = s.formFlicker ? 0.5 + 0.5 * Math.sin(t * 30) : 1;
+      this.outlineMat.color.lerp(_c.set(s.formColor), 0.85 * flick + 0.1);
+      fur.emissive.lerp(_c.set(s.formColor), s.formFlicker ? 0.18 * flick : s.balloon ? 0.3 : 0.06);
+    }
     const cf = this.catnipForm;
     if (cf > 0.01) {
       fur.emissive.r += 0.02 * cf;
